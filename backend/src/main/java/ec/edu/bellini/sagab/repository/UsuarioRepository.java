@@ -15,8 +15,11 @@ import java.util.List;
 import java.util.Optional;
 
 public interface UsuarioRepository extends JpaRepository<Usuario, Long> {
-    Optional<Usuario> findByEmail(String email);
-    Optional<Usuario> findByUsername(String username);
+    @Query("SELECT u FROM Usuario u WHERE u.email = :email AND u.eliminadaEn IS NULL")
+    Optional<Usuario> findByEmail(@Param("email") String email);
+
+    @Query("SELECT u FROM Usuario u WHERE u.username = :username AND u.eliminadaEn IS NULL")
+    Optional<Usuario> findByUsername(@Param("username") String username);
     boolean existsByEmail(String email);
     boolean existsByCedula(String cedula);
 
@@ -27,12 +30,23 @@ public interface UsuarioRepository extends JpaRepository<Usuario, Long> {
     List<Usuario> findByEstado(Usuario.EstadoUsuario estado);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT u FROM Usuario u WHERE u.username = :username")
+    @Query("SELECT u FROM Usuario u WHERE u.username = :username AND u.eliminadaEn IS NULL")
     Optional<Usuario> findByUsernameForUpdate(@Param("username") String username);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT u FROM Usuario u WHERE u.email = :email")
+    @Query("SELECT u FROM Usuario u WHERE u.email = :email AND u.eliminadaEn IS NULL")
     Optional<Usuario> findByEmailForUpdate(@Param("email") String email);
+
+    /** Búsqueda pública de recuperación. Una sola consulta y el mismo mensaje de salida evitan
+     * revelar si el identificador era username o correo; el lock serializa emisiones simultáneas. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            SELECT u FROM Usuario u
+            WHERE u.eliminadaEn IS NULL
+              AND (lower(u.username) = lower(:identificador)
+                   OR lower(u.email) = lower(:identificador))
+            """)
+    Optional<Usuario> findByIdentificadorForUpdate(@Param("identificador") String identificador);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT u FROM Usuario u WHERE u.id = :id")
@@ -74,7 +88,8 @@ public interface UsuarioRepository extends JpaRepository<Usuario, Long> {
             FROM sagab.usuario u
             LEFT JOIN sagab.usuario_rol ur ON ur.id_usuario = u.id_usuario
             LEFT JOIN sagab.rol r ON r.id_rol = ur.id_rol
-            WHERE (
+            WHERE u.eliminada_en IS NULL
+              AND (
                     CAST(:q AS text) = '' OR NOT EXISTS (
                       SELECT 1
                       FROM regexp_split_to_table(
@@ -107,7 +122,8 @@ public interface UsuarioRepository extends JpaRepository<Usuario, Long> {
             countQuery = """
             SELECT count(*)
             FROM sagab.usuario u
-            WHERE (
+            WHERE u.eliminada_en IS NULL
+              AND (
                     CAST(:q AS text) = '' OR NOT EXISTS (
                       SELECT 1
                       FROM regexp_split_to_table(

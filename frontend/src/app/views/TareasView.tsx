@@ -13,6 +13,7 @@ import { Modal } from "../components/Modal";
 import { TopBar } from "../components/TopBar";
 import { useToast } from "../components/Toast";
 import { useAsignaciones } from "../hooks/useAsignaciones";
+import { ClaseActivaDocente } from "../components/ClaseActivaDocente";
 
 const ESTADO_BADGE: Record<EntregaResponse["estado"], { v: "success" | "warning" | "error" | "info"; label: string }> = {
   PENDIENTE: { v: "info", label: "Pendiente" },
@@ -30,7 +31,7 @@ function toDatetimeLocalValue(iso: string): string {
 export function TareasView({ soloLectura = false }: { soloLectura?: boolean }) {
   const toast = useToast();
   const {
-    opciones: asignacionesOpciones, idAsignacion, setIdAsignacion, asignacion,
+    opciones: asignacionesOpciones, asignacion,
     error: errorAsignaciones, loading: loadingAsignaciones, recargar: recargarAsignaciones,
   } = useAsignaciones();
   const [tareas, setTareas] = useState<TareaResponse[]>([]);
@@ -77,18 +78,30 @@ export function TareasView({ soloLectura = false }: { soloLectura?: boolean }) {
   const solicitudTareas = useRef(0);
   const solicitudEntregas = useRef(0);
   const solicitudAdjuntos = useRef(0);
+  const idAsignacion = asignacion?.idAsignacion;
+
+  const invalidarTodasLasSolicitudes = useCallback(() => {
+    solicitudTareas.current++;
+    solicitudEntregas.current++;
+    solicitudAdjuntos.current++;
+  }, []);
+
+  const invalidarSolicitudesDeDetalle = useCallback(() => {
+    solicitudEntregas.current++;
+    solicitudAdjuntos.current++;
+  }, []);
 
   const limpiarCreacion = () => {
     setTitulo(""); setDescripcion(""); setFechaLimite(""); setParcial(1); setPuntaje("10"); setMostrarForm(false);
   };
 
   const cargarTareas = useCallback(async (idPreferida?: number) => {
-    if (!asignacion) return;
+    if (idAsignacion == null) return;
     const solicitud = ++solicitudTareas.current;
     setLoading(true);
     setErrorApi(null);
     try {
-      const lista = await tareasApi.porAsignacion(asignacion.idAsignacion);
+      const lista = await tareasApi.porAsignacion(idAsignacion);
       if (solicitud !== solicitudTareas.current) return;
       setTareas(lista);
       const seleccion = idPreferida != null && lista.some(t => t.idTarea === idPreferida)
@@ -102,7 +115,7 @@ export function TareasView({ soloLectura = false }: { soloLectura?: boolean }) {
     } finally {
       if (solicitud === solicitudTareas.current) setLoading(false);
     }
-  }, [asignacion?.idAsignacion]);
+  }, [idAsignacion]);
 
   const cargarEntregas = useCallback(async (idTarea: number) => {
     const solicitud = ++solicitudEntregas.current;
@@ -137,9 +150,7 @@ export function TareasView({ soloLectura = false }: { soloLectura?: boolean }) {
   }, []);
 
   useEffect(() => {
-    solicitudTareas.current++;
-    solicitudEntregas.current++;
-    solicitudAdjuntos.current++;
+    invalidarTodasLasSolicitudes();
     setTareas([]); setIdTareaSel(null); setEntregas([]); setAdjuntos([]);
     setLoading(false); setLoadingEntregas(false); setLoadingAdjuntos(false);
     setErrorApi(null); setErrorEntregas(null); setErrorAdjuntos(null); setConfirmacion(null);
@@ -147,17 +158,12 @@ export function TareasView({ soloLectura = false }: { soloLectura?: boolean }) {
     setEditando(null); setEditTitulo(""); setEditDescripcion(""); setEditFechaLimite(""); setEditParcial(1); setEditPuntaje("10");
     setEliminando(null); setCalificando(null); setNotaInput(""); setObservacionInput("");
     setNombreAdjunto(""); setArchivoAdjunto(null); setAdjuntoUploadKey(k => k + 1);
-    if (asignacion) void cargarTareas();
-    return () => {
-      solicitudTareas.current++;
-      solicitudEntregas.current++;
-      solicitudAdjuntos.current++;
-    };
-  }, [asignacion?.idAsignacion, cargarTareas]);
+    if (idAsignacion != null) void cargarTareas();
+    return invalidarTodasLasSolicitudes;
+  }, [cargarTareas, idAsignacion, invalidarTodasLasSolicitudes]);
 
   useEffect(() => {
-    solicitudEntregas.current++;
-    solicitudAdjuntos.current++;
+    invalidarSolicitudesDeDetalle();
     setEntregas([]); setAdjuntos([]);
     setLoadingEntregas(false); setLoadingAdjuntos(false);
     setErrorEntregas(null); setErrorAdjuntos(null);
@@ -168,11 +174,8 @@ export function TareasView({ soloLectura = false }: { soloLectura?: boolean }) {
       void cargarEntregas(idTareaSel);
       void cargarAdjuntos(idTareaSel);
     }
-    return () => {
-      solicitudEntregas.current++;
-      solicitudAdjuntos.current++;
-    };
-  }, [idTareaSel, cargarEntregas, cargarAdjuntos]);
+    return invalidarSolicitudesDeDetalle;
+  }, [cargarAdjuntos, cargarEntregas, idTareaSel, invalidarSolicitudesDeDetalle]);
 
   const crearTarea = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -360,29 +363,17 @@ export function TareasView({ soloLectura = false }: { soloLectura?: boolean }) {
     <div>
       <TopBar title="Deberes"
         subtitle={soloLectura ? "Consulte los deberes publicados y el estado de las entregas" : "Publique tareas y revise las entregas de sus estudiantes"} />
-      <div className="p-6">
-        <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 mb-4 flex items-end gap-4 flex-wrap">
-          <div className="flex flex-col gap-1 min-w-[280px]">
-            <label className="text-[10px] font-semibold text-gray-600 uppercase tracking-widest">Asignación</label>
-            <select value={idAsignacion} disabled={loadingAsignaciones || hayMutacion}
-              onChange={e => setIdAsignacion(e.target.value ? Number(e.target.value) : "")}
-              className="border border-gray-300 rounded-lg px-3 py-1.5 text-sm text-[#1A1A1A] focus:outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6] bg-white">
-              {loadingAsignaciones && <option value="">Cargando asignaciones…</option>}
-              {!loadingAsignaciones && asignacionesOpciones.length === 0 && <option value="">Sin asignaciones</option>}
-              {asignacionesOpciones.map(a => (
-                <option key={a.idAsignacion} value={a.idAsignacion}>
-                  {a.paralelo} · {a.materia} · {a.periodo}{a.periodoActivo ? " · Activo" : ""}{a.docente ? ` · ${a.docente}` : ""}
-                </option>
-              ))}
-            </select>
-          </div>
-          {!soloLectura && (
+      <div className="p-4 sm:p-6">
+        <ClaseActivaDocente asignacion={asignacion} loading={loadingAsignaciones}
+          hayAsignaciones={asignacionesOpciones.length > 0} />
+        {!soloLectura && (
+          <div className="mb-4 flex justify-end">
             <Btn onClick={() => { if (mostrarForm) limpiarCreacion(); else setMostrarForm(true); }}
-              disabled={!asignacion || loadingAsignaciones || hayMutacion} className="ml-auto">
+              disabled={!asignacion || loadingAsignaciones || hayMutacion} className="w-full sm:w-auto">
               <Plus size={14} aria-hidden="true" />Nuevo deber
             </Btn>
-          )}
-        </div>
+          </div>
+        )}
 
         {errorGeneral && (
           <div role="alert" className="mb-4 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-[#C62828]">
@@ -414,14 +405,14 @@ export function TareasView({ soloLectura = false }: { soloLectura?: boolean }) {
               <textarea id="tarea-desc" value={descripcion} onChange={e => setDescripcion(e.target.value)} maxLength={1000} rows={2}
                 className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6]" />
             </div>
-            <div className="flex gap-3 flex-wrap">
-              <div className="max-w-xs flex-1 min-w-[200px]">
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+              <div className="min-w-0 flex-1 sm:min-w-[200px] sm:max-w-xs">
                 <label htmlFor="tarea-fecha" className="block text-[10px] font-semibold text-gray-600 uppercase tracking-widest mb-1">Fecha límite</label>
                 <input id="tarea-fecha" type="datetime-local" value={fechaLimite} min={fechaMinima}
                   onChange={e => setFechaLimite(e.target.value)} required
                   className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6]" />
               </div>
-              <div className="max-w-[140px]">
+              <div className="w-full sm:max-w-[140px]">
                 <label htmlFor="tarea-parcial" className="block text-[10px] font-semibold text-gray-600 uppercase tracking-widest mb-1">Parcial</label>
                 <select id="tarea-parcial" value={parcial} onChange={e => setParcial(Number(e.target.value) as 1 | 2 | 3)}
                   className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6] bg-white">
@@ -430,7 +421,7 @@ export function TareasView({ soloLectura = false }: { soloLectura?: boolean }) {
                   <option value={3}>3er parcial</option>
                 </select>
               </div>
-              <div className="max-w-[110px]">
+              <div className="w-full sm:max-w-[110px]">
                 <label htmlFor="tarea-puntaje" className="block text-[10px] font-semibold text-gray-600 uppercase tracking-widest mb-1">Puntaje</label>
                 <input id="tarea-puntaje" type="number" min={0.01} step={0.01} value={puntaje}
                   onChange={e => setPuntaje(e.target.value)} required
@@ -537,10 +528,9 @@ export function TareasView({ soloLectura = false }: { soloLectura?: boolean }) {
                                 </button>
                               )}
                               {!soloLectura && en.estado === "REVISADO" && (
-                                <button type="button" disabled={hayMutacion} onClick={() => abrirCalificar(en)}
-                                  className="inline-flex items-center gap-1 text-xs font-medium text-[#2E75B6] hover:underline focus:outline-none disabled:opacity-50">
-                                  Editar calificación
-                                </button>
+                                <span className="text-[11px] font-medium text-[#1F4E79]">
+                                  Cambios desde Académico
+                                </span>
                               )}
                               {en.estado === "REVISADO" && (
                                 <span className="text-xs text-gray-600">{en.nota != null ? `Nota: ${en.nota}` : "Sin nota"}</span>

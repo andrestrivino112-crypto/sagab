@@ -11,6 +11,7 @@ import java.util.List;
 
 public interface TareaRepository extends JpaRepository<Tarea, Long> {
     List<Tarea> findByAsignacionIdOrderByFechaLimiteDesc(Long idAsignacion);
+    List<Tarea> findByAsignacionIdAndParcialOrderByCreadoEnAsc(Long idAsignacion, short parcial);
 
     /** Agenda personal del estudiante: solo deberes que todavía debe entregar y que pertenecen
      * exactamente al paralelo de su matrícula activa. */

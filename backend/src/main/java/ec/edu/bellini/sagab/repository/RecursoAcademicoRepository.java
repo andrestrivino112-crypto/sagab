@@ -2,6 +2,7 @@ package ec.edu.bellini.sagab.repository;
 
 import ec.edu.bellini.sagab.model.RecursoAcademico;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -9,6 +10,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 
 public interface RecursoAcademicoRepository extends JpaRepository<RecursoAcademico, Long> {
+    @EntityGraph(attributePaths = {"asignacion.materia", "asignacion.paralelo", "asignacion.docente.usuario"})
     List<RecursoAcademico> findByAsignacionIdOrderByCreadoEnDesc(Long idAsignacion);
 
     @Query("SELECT r FROM RecursoAcademico r JOIN FETCH r.asignacion a JOIN FETCH a.materia " +

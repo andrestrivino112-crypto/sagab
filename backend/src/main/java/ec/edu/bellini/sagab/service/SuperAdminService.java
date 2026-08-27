@@ -11,16 +11,18 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.beans.factory.annotation.Value;
 
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.NoSuchElementException;
+import java.util.UUID;
 
 @Service
 public class SuperAdminService {
@@ -30,15 +32,24 @@ public class SuperAdminService {
 
     private final UsuarioRepository usuarios;
     private final RolRepository roles;
-    private final PasswordEncoder encoder;
+    private final TokenCredencialService credenciales;
     private final EventoSeguridadService eventos;
+    private final String modoEntregaCredencial;
+    private final String webPublica;
 
     public SuperAdminService(UsuarioRepository usuarios, RolRepository roles,
-                             PasswordEncoder encoder, EventoSeguridadService eventos) {
+                             TokenCredencialService credenciales,
+                             EventoSeguridadService eventos,
+                             @Value("${sagab.invitaciones.modo-envio:EMAIL}")
+                             String modoEntregaCredencial,
+                             @Value("${sagab.public-url:${SAGAB_PUBLIC_URL:http://localhost:8088}}")
+                             String webPublica) {
         this.usuarios = usuarios;
         this.roles = roles;
-        this.encoder = encoder;
+        this.credenciales = credenciales;
         this.eventos = eventos;
+        this.modoEntregaCredencial = normalizarModoEntrega(modoEntregaCredencial);
+        this.webPublica = quitarBarraFinal(webPublica);
     }
 
     @Transactional(readOnly = true)
@@ -58,7 +69,8 @@ public class SuperAdminService {
     }
 
     @Transactional
-    public void restablecerClave(Long idUsuario, Authentication auth, String ip, String userAgent) {
+    public SuperAdminDtos.CredencialEmitidaResponse restablecerClave(
+            Long idUsuario, Authentication auth, String ip, String userAgent) {
         bloquearGestionCuentas();
         Usuario actor = actorBloqueado(auth, ip, userAgent);
         if (actor.getId().equals(idUsuario)) {
@@ -67,17 +79,12 @@ public class SuperAdminService {
 
         Usuario objetivo = usuarios.findByIdForUpdate(idUsuario)
                 .orElseThrow(() -> new NoSuchElementException("La cuenta seleccionada no existe"));
-        String cedula = objetivo.getCedula();
-        if (cedula == null || cedula.isBlank()) {
-            throw new IllegalArgumentException(
-                    "Esta cuenta no tiene una cédula registrada. No se puede generar la contraseña temporal.");
+        if (tieneRol(objetivo, ROL_SUPER_ADMIN)) {
+            denegar(actor, "Intento de restablecer otra cuenta SUPER_ADMIN",
+                    objetivo.getId(), ip, userAgent);
         }
-        if (!cedula.matches("\\d{10}")) {
-            throw new IllegalArgumentException(
-                    "La cédula registrada no es válida. No se puede generar la contraseña temporal.");
-        }
-
-        objetivo.setHashPassword(encoder.encode(cedula));
+        boolean activacionPendiente = credenciales.tieneActivacionPendiente(objetivo);
+        objetivo.setHashPassword(credenciales.generarHashNoUtilizable());
         objetivo.setDebeCambiarClave(true);
         objetivo.setIntentosFallidos((short) 0);
         objetivo.setBloqueadoHasta(null);
@@ -87,8 +94,18 @@ public class SuperAdminService {
         incrementarVersion(objetivo);
         usuarios.revocarRefreshTokens(objetivo.getId());
         usuarios.saveAndFlush(objetivo);
+        TokenCredencialService.CredencialEmitida emitida;
+        if (activacionPendiente) {
+            emitida = credenciales.reenviarActivacion(objetivo, actor);
+        } else {
+            // Una cuenta deshabilitada intencionalmente puede definir una clave nueva, pero
+            // RECUPERACION no cambia su estado; solo ACTIVACION habilita cuentas pendientes.
+            emitida = credenciales.emitirRecuperacion(objetivo, actor);
+        }
         eventos.cuentaGestionada(actor.getEmail(), "RESTABLECIMIENTO_CLAVE", objetivo.getId(),
                 usernameSeguro(objetivo), ip, userAgent);
+        return new SuperAdminDtos.CredencialEmitidaResponse(
+                modoEntregaCredencial, enlaceAdministrativo(emitida));
     }
 
     @Transactional
@@ -114,12 +131,8 @@ public class SuperAdminService {
         }
 
         if (estado == Usuario.EstadoUsuario.INACTIVO && tieneRol(objetivo, ROL_SUPER_ADMIN)) {
-            long activos = usuarios.countByRolAndEstado(
-                    ROL_SUPER_ADMIN, Usuario.EstadoUsuario.ACTIVO);
-            if (activos <= 1) {
-                denegar(actor, "Intento de deshabilitar al último SUPER_ADMIN activo",
-                        objetivo.getId(), ip, userAgent);
-            }
+            denegar(actor, "Intento de deshabilitar otra cuenta SUPER_ADMIN",
+                    objetivo.getId(), ip, userAgent);
         }
 
         objetivo.setEstado(estado);
@@ -127,12 +140,60 @@ public class SuperAdminService {
         objetivo.setBloqueadoHasta(null);
         incrementarVersion(objetivo);
         usuarios.revocarRefreshTokens(objetivo.getId());
+        if (estado == Usuario.EstadoUsuario.INACTIVO) {
+            credenciales.revocarVigentes(objetivo);
+        }
         usuarios.saveAndFlush(objetivo);
 
         String accion = estado == Usuario.EstadoUsuario.ACTIVO
                 ? "CUENTA_HABILITADA" : "CUENTA_DESHABILITADA";
         eventos.cuentaGestionada(actor.getEmail(), accion, objetivo.getId(),
                 usernameSeguro(objetivo), ip, userAgent);
+    }
+
+    @Transactional
+    public void eliminarCuenta(Long idUsuario, Authentication auth, String ip, String userAgent) {
+        bloquearGestionCuentas();
+        Usuario actor = actorBloqueado(auth, ip, userAgent);
+        if (actor.getId().equals(idUsuario)) {
+            denegar(actor, "Intento de eliminar su propia cuenta", idUsuario, ip, userAgent);
+        }
+
+        Usuario objetivo = usuarios.findByIdForUpdate(idUsuario)
+                .orElseThrow(() -> new NoSuchElementException("La cuenta seleccionada no existe"));
+        if (objetivo.getEliminadaEn() != null) {
+            throw new NoSuchElementException("La cuenta seleccionada no existe");
+        }
+
+        if (tieneRol(objetivo, ROL_SUPER_ADMIN)) {
+            denegar(actor, "Intento de eliminar otra cuenta SUPER_ADMIN",
+                    objetivo.getId(), ip, userAgent);
+        }
+
+        String usernameAnterior = usernameSeguro(objetivo);
+        String sufijo = objetivo.getId() + "-" + UUID.randomUUID().toString().substring(0, 8);
+        objetivo.setEmail("cuenta-eliminada-" + sufijo + "@invalid.local");
+        objetivo.setUsername("eliminada-" + sufijo);
+        objetivo.setHashPassword(credenciales.generarHashNoUtilizable());
+        objetivo.setCedula(null);
+        objetivo.setTelefono(null);
+        objetivo.setEstado(Usuario.EstadoUsuario.INACTIVO);
+        objetivo.setIntentosFallidos((short) 0);
+        objetivo.setBloqueadoHasta(null);
+        objetivo.setDebeCambiarClave(false);
+        objetivo.setEliminadaEn(OffsetDateTime.now(ZoneOffset.UTC));
+        if (objetivo.getRoles() == null) {
+            objetivo.setRoles(new HashSet<>());
+        } else {
+            objetivo.getRoles().clear();
+        }
+        incrementarVersion(objetivo);
+        usuarios.revocarRefreshTokens(objetivo.getId());
+        credenciales.revocarVigentes(objetivo);
+        usuarios.saveAndFlush(objetivo);
+
+        eventos.cuentaGestionada(actor.getEmail(), "CUENTA_ELIMINADA", objetivo.getId(),
+                usernameAnterior, ip, userAgent);
     }
 
     private Usuario actor(Authentication auth) {
@@ -192,6 +253,29 @@ public class SuperAdminService {
 
     private String usernameSeguro(Usuario usuario) {
         return usuario.getUsername() == null ? "sin-username" : usuario.getUsername();
+    }
+
+    private String enlaceAdministrativo(TokenCredencialService.CredencialEmitida emitida) {
+        if ("EMAIL".equals(modoEntregaCredencial) || emitida == null) return null;
+        String ruta = emitida.tipo() == ec.edu.bellini.sagab.model.TokenCredencial.Tipo.ACTIVACION
+                ? "activar-cuenta" : "restablecer-clave";
+        return webPublica + "/#/" + ruta + "?token=" + emitida.token();
+    }
+
+    private String normalizarModoEntrega(String valor) {
+        String modo = valor == null ? "" : valor.trim().toUpperCase(java.util.Locale.ROOT);
+        if (!"EMAIL".equals(modo) && !"ADMIN_LINK".equals(modo) && !"BOTH".equals(modo)) {
+            throw new IllegalArgumentException("El modo de entrega debe ser EMAIL, ADMIN_LINK o BOTH");
+        }
+        return modo;
+    }
+
+    private String quitarBarraFinal(String valor) {
+        if (valor == null || valor.isBlank()) {
+            throw new IllegalArgumentException("Falta la URL pública de SAGAB");
+        }
+        String limpia = valor.trim();
+        return limpia.endsWith("/") ? limpia.substring(0, limpia.length() - 1) : limpia;
     }
 
     private void denegar(Usuario actor, String motivo, Long idObjetivo,

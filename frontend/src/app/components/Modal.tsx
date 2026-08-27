@@ -19,16 +19,16 @@ export function Modal({ title, onClose, size = "md", children }: {
   }, [onClose]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-labelledby={titleId}>
-      <div className={`bg-white rounded-xl shadow-lg w-full ${maxWidth} max-h-[90vh] flex flex-col`}>
-        <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200 flex-shrink-0">
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-0 backdrop-blur-[1px] sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby={titleId}>
+      <div className={`flex max-h-[94dvh] w-full flex-col rounded-t-2xl bg-white shadow-2xl sm:max-h-[90vh] sm:rounded-xl ${maxWidth}`}>
+        <div className="flex flex-shrink-0 items-center justify-between border-b border-gray-200 px-4 py-3.5 sm:px-5 sm:py-4">
           <h2 id={titleId} className="text-sm font-semibold text-[#1A1A1A]">{title}</h2>
           <button type="button" onClick={onClose} aria-label="Cerrar"
-            className="text-gray-400 hover:text-gray-600 focus:outline-none">
+            className="flex h-9 w-9 items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-600 focus:outline-none">
             <X size={18} aria-hidden="true" />
           </button>
         </div>
-        <div className="p-5 overflow-y-auto">{children}</div>
+        <div className="overflow-y-auto p-4 sm:p-5">{children}</div>
       </div>
     </div>
   );

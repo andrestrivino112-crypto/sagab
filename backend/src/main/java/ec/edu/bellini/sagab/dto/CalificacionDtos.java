@@ -4,6 +4,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 
 import java.math.BigDecimal;
+import java.time.OffsetDateTime;
 import java.util.List;
 
 public class CalificacionDtos {
@@ -40,4 +41,31 @@ public class CalificacionDtos {
             String materia, short parcial,
             BigDecimal notaTarea, BigDecimal notaClase, BigDecimal notaExamen,
             BigDecimal promedio, boolean enRiesgo) {}
+
+    public record ActividadNotaResponse(
+            Long idEntrega, Long idTarea, String titulo, String estado,
+            BigDecimal nota, BigDecimal puntaje, OffsetDateTime fechaRevision,
+            boolean solicitudPendiente) {}
+
+    public record LibroNotaResponse(
+            Long idEstudiante, String estudiante, String curso, String paralelo,
+            String materia, String periodo, short parcial,
+            List<ActividadNotaResponse> actividades, BigDecimal promedio) {}
+
+    public record CrearSolicitudCambioRequest(
+            @NotNull Long idEntrega,
+            @NotNull @DecimalMin("1.0") @DecimalMax("10.0") @Digits(integer = 2, fraction = 2)
+            BigDecimal notaSolicitada,
+            @NotBlank @Size(min = 10, max = 500) String motivo) {}
+
+    public record ResolverSolicitudCambioRequest(
+            @NotBlank @Pattern(regexp = "APROBAR|RECHAZAR") String decision,
+            @Size(max = 500) String respuesta) {}
+
+    public record SolicitudCambioResponse(
+            Long idSolicitud, Long idEntrega, String actividad, String estudiante,
+            String curso, String materia, short parcial,
+            BigDecimal notaActual, BigDecimal notaSolicitada, String motivo,
+            String estado, String solicitadoPor, OffsetDateTime solicitadoEn,
+            String resueltoPor, OffsetDateTime resueltoEn, String respuesta) {}
 }

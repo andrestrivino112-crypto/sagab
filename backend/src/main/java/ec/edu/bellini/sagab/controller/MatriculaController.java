@@ -5,6 +5,7 @@ import ec.edu.bellini.sagab.service.MatriculaService;
 
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
@@ -21,6 +22,9 @@ public class MatriculaController {
     @PostMapping
     @PreAuthorize("hasAnyRole('ADMIN','SUPER_ADMIN')")
     public ResponseEntity<MatriculaDtos.MatriculaResponse> crear(@Valid @RequestBody MatriculaDtos.MatriculaRequest req) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(service.crear(req));
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .cacheControl(CacheControl.noStore())
+                .header("Pragma", "no-cache")
+                .body(service.crear(req));
     }
 }

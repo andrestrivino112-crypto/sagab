@@ -30,7 +30,7 @@ public class ObligacionVencidaScheduler {
     }
 
     /** Todos los días a las 02:00. */
-    @Scheduled(cron = "0 0 2 * * *")
+    @Scheduled(cron = "0 0 2 * * *", zone = "America/Guayaquil")
     public void diario() {
         ejecutar();
     }

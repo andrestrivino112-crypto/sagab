@@ -5,7 +5,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
-/** Alta de cuentas de personal (no familia) desde el panel de Administrador: DOCENTE, DECE, AUDITOR. */
+/** Alta de cuentas de Secretaría (ADMIN) y Docente desde el panel de Personal. */
 public class PersonalDtos {
 
     public record CrearPersonalRequest(
@@ -14,10 +14,10 @@ public class PersonalDtos {
             @NotBlank @Pattern(regexp = "\\d{10}") String cedula,
             @NotBlank @Email @Size(max = 120) String email,
             @Pattern(regexp = "09\\d{8}|0[2-7]\\d{7}|") String telefono,
-            @NotBlank @Pattern(regexp = "DOCENTE|DECE|AUDITOR", message = "rol debe ser DOCENTE, DECE o AUDITOR") String rol,
+            @NotBlank @Pattern(regexp = "ADMIN|DOCENTE", message = "rol debe ser ADMIN o DOCENTE") String rol,
             @Size(max = 80) String tituloDocente) {}
 
-    /** Respuesta segura: confirma la cuenta creada sin devolver su contraseña temporal. */
+    /** Respuesta segura: confirma la cuenta creada sin devolver credenciales ni enlaces. */
     public record PersonalResponse(
             Long idUsuario, String nombreCompleto, String username, String email, String rol) {}
 

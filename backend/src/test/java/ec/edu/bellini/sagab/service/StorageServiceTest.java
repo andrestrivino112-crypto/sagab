@@ -2,6 +2,7 @@ package ec.edu.bellini.sagab.service;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.beans.factory.annotation.Value;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -67,6 +68,17 @@ class StorageServiceTest {
                 temporal.toString(), "http://localhost:8080", "secreto-de-prueba-con-mas-de-32-bytes");
         assertThrows(IllegalArgumentException.class,
                 () -> storage.subir("recursos/x.txt", new byte[] { 1 }, "text/plain"));
+    }
+
+    @Test
+    void firmaDescargasConSecretoSeparadoDelJwt() {
+        var constructor = java.util.Arrays.stream(StorageService.class.getConstructors())
+                .filter(c -> c.getParameterCount() == 9)
+                .findFirst().orElseThrow();
+        Value value = constructor.getParameters()[8].getAnnotation(Value.class);
+
+        assertNotNull(value);
+        assertEquals("${sagab.storage.download-signing-secret}", value.value());
     }
 
     private StorageService local() {

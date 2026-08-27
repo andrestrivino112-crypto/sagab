@@ -22,8 +22,21 @@ export async function login(usuario: string, password: string): Promise<Sesion> 
   return s;
 }
 
-export function logout() {
+export async function logout(): Promise<void> {
+  // La petición captura el token antes de limpiar la sesión local. El cierre local no depende
+  // de que el servidor o la red estén disponibles.
+  const peticion = api<void>("/api/auth/logout", { method: "POST" });
   tokenStore.clear();
+  try {
+    await peticion;
+  } catch {
+    // Logout es siempre "best effort": el access token también caduca en pocos minutos.
+  }
+}
+
+/** Permite pintar el login inmediatamente cuando no existe una sesión que recuperar. */
+export function haySesionGuardada(): boolean {
+  return Boolean(tokenStore.get());
 }
 
 /**
@@ -49,4 +62,24 @@ export async function cambiarClave(claveActual: string, claveNueva: string): Pro
     body: { claveActual, claveNueva },
   });
   tokenStore.set(respuesta.accessToken);
+}
+
+export async function solicitarRecuperacion(identificador: string): Promise<void> {
+  await api<void>("/api/auth/recuperacion/solicitar", {
+    method: "POST",
+    body: { identificador },
+  });
+}
+
+export type TipoEnlaceCredencial = "activacion" | "recuperacion";
+
+export async function completarCredencial(
+  tipo: TipoEnlaceCredencial,
+  token: string,
+  claveNueva: string,
+): Promise<void> {
+  const ruta = tipo === "activacion"
+    ? "/api/auth/activacion/completar"
+    : "/api/auth/recuperacion/completar";
+  await api<void>(ruta, { method: "POST", body: { token, claveNueva } });
 }

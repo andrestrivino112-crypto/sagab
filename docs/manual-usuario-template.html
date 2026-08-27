@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SAGAB — Manual de usuario</title>
+<style>
+  :root {
+    --ink:#10243b; --muted:#526b80; --navy:#06172f; --deep:#082b57;
+    --blue:#1267a5; --cyan:#10d7e7; --aqua:#7ff4eb; --lime:#a8ed65;
+    --sky:#dff8ff; --ice:#f6fdff; --line:#c7e4ef;
+  }
+  * { box-sizing:border-box }
+  html {
+    font-family:"Trebuchet MS","Segoe UI",Arial,sans-serif;
+    color:var(--ink); font-size:10.7pt; line-height:1.58;
+  }
+  body { margin:0; background:#fff }
+  @page { size:A4; margin:17mm 16mm 18mm }
+  @page:first { margin:0 }
+
+  .cover {
+    height:297mm; position:relative; overflow:hidden; page-break-after:always; color:#fff;
+    background:
+      radial-gradient(circle at 79% 17%,rgba(67,249,239,.62),transparent 18%),
+      radial-gradient(circle at 19% 78%,rgba(40,129,255,.44),transparent 25%),
+      linear-gradient(150deg,#030b1d 0%,#071b3d 38%,#07578a 72%,#10c2c8 118%);
+  }
+  .cover-grid {
+    position:absolute; inset:0; opacity:.18;
+    background-image:
+      linear-gradient(rgba(85,222,255,.35) 1px,transparent 1px),
+      linear-gradient(90deg,rgba(85,222,255,.35) 1px,transparent 1px);
+    background-size:24mm 24mm;
+    transform:perspective(550px) rotateX(66deg) scale(1.7);
+    transform-origin:center 70%;
+  }
+  .bubble {
+    position:absolute; border-radius:50%; border:1px solid rgba(255,255,255,.4);
+    background:radial-gradient(circle at 30% 24%,rgba(255,255,255,.88),rgba(90,239,250,.18) 29%,rgba(27,96,189,.12) 65%,rgba(255,255,255,.3));
+    box-shadow:inset -5mm -5mm 12mm rgba(5,39,91,.26),0 0 8mm rgba(29,230,239,.24);
+  }
+  .b1 { width:45mm; height:45mm; right:-8mm; top:20mm }
+  .b2 { width:18mm; height:18mm; left:20mm; top:29mm }
+  .b3 { width:28mm; height:28mm; left:-8mm; bottom:39mm }
+  .b4 { width:9mm; height:9mm; right:37mm; bottom:74mm }
+  .cover-wave {
+    position:absolute; left:-7%; right:-7%; bottom:-2mm; height:77mm;
+    border-radius:50% 50% 0 0/36% 34% 0 0;
+    background:linear-gradient(180deg,rgba(125,244,235,.8),#178dd0 42%,#082d62 100%);
+    box-shadow:0 -4mm 18mm rgba(39,243,229,.24);
+  }
+  .cover-wave:before {
+    content:""; position:absolute; left:2%; right:4%; top:-13mm; height:32mm;
+    border-radius:50%; background:rgba(176,247,119,.9); transform:rotate(-2deg);
+    box-shadow:0 -2mm 10mm rgba(140,255,120,.25);
+  }
+  .cover-content { position:relative; z-index:3; padding:22mm }
+  .brand {
+    display:flex; align-items:center; gap:4mm; font-size:10pt; font-weight:800;
+    letter-spacing:.2em; text-transform:uppercase;
+  }
+  .brand-orb {
+    width:12mm; height:12mm; border-radius:50%; display:grid; place-items:center;
+    background:linear-gradient(145deg,#b7fff4,#13cadf 50%,#1265aa);
+    border:1px solid rgba(255,255,255,.75);
+    box-shadow:inset 0 1mm 2mm rgba(255,255,255,.8),0 2mm 7mm rgba(0,0,0,.28);
+  }
+  .cover-console {
+    margin-top:37mm; width:153mm; padding:11mm 12mm 12mm;
+    border:1px solid rgba(255,255,255,.27); border-radius:12mm 12mm 15mm 15mm;
+    background:linear-gradient(145deg,rgba(255,255,255,.16),rgba(7,31,73,.46));
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 8mm 24mm rgba(0,7,27,.38);
+    backdrop-filter:blur(10px);
+  }
+  .eyebrow {
+    font-size:8.5pt; font-weight:800; letter-spacing:.2em;
+    text-transform:uppercase; color:#9efff3;
+  }
+  .cover h1 {
+    margin:5mm 0 3mm; color:#fff; font-size:36pt; line-height:1.02;
+    letter-spacing:-.035em; text-shadow:0 2mm 8mm rgba(0,7,30,.5);
+  }
+  .cover .subtitle { font-size:15pt; line-height:1.35; color:#d9fbff; max-width:125mm }
+  .cover .edition { margin-top:8mm; font-size:9pt; color:#b9ddec }
+  .cover-metrics {
+    position:absolute; z-index:4; left:22mm; bottom:23mm; display:flex; gap:3mm;
+  }
+  .cover-metrics div {
+    min-width:33mm; padding:3mm 4mm; border-radius:7mm;
+    background:linear-gradient(180deg,rgba(255,255,255,.35),rgba(255,255,255,.12));
+    border:1px solid rgba(255,255,255,.4);
+    box-shadow:inset 0 1px rgba(255,255,255,.6),0 2mm 6mm rgba(0,28,70,.28);
+    backdrop-filter:blur(6px); font-size:7.5pt; text-transform:uppercase; letter-spacing:.08em;
+  }
+  .cover-metrics b { display:block; font-size:17pt; line-height:1; color:#fff; margin-bottom:1mm }
+
+  .front { page-break-after:always }
+  .front-hero {
+    padding:7mm; border:1px solid #b8eaf0; border-radius:9mm;
+    background:linear-gradient(145deg,#f8ffff,#d7f8fd 52%,#e9ffe0);
+    position:relative; overflow:hidden;
+  }
+  .front-hero:after {
+    content:""; position:absolute; width:48mm; height:48mm; border-radius:50%;
+    right:-18mm; top:-17mm;
+    background:radial-gradient(circle at 35% 30%,white,#7debe6 35%,#328cd4 76%);
+    opacity:.72;
+  }
+  .front h1 { font-size:27pt; line-height:1.08; color:var(--deep); margin:0 0 3mm }
+  .front h2 { font-size:15pt; color:var(--deep); margin:7mm 0 3mm }
+  .front-grid { display:grid; grid-template-columns:repeat(2,1fr); gap:3.5mm; margin:5mm 0 }
+  .hub-card {
+    border-radius:6mm; padding:4.5mm;
+    background:linear-gradient(145deg,rgba(255,255,255,.94),rgba(220,248,255,.88));
+    border:1px solid #bee4ef;
+    box-shadow:inset 0 1px white,0 2mm 5mm rgba(20,81,122,.1);
+  }
+  .hub-card b { display:block; color:#075996; margin-bottom:1mm }
+  .hub-card span { font-size:8.7pt; color:var(--muted) }
+  .quick-flow { display:grid; grid-template-columns:repeat(4,1fr); gap:3mm; margin:5mm 0 }
+  .flow-node {
+    position:relative; border-radius:7mm; padding:4mm 3mm; text-align:center; color:white;
+    background:linear-gradient(160deg,#116eb1,#0bbdcb);
+    box-shadow:inset 0 1px rgba(255,255,255,.65),0 2mm 5mm rgba(0,65,120,.19);
+    font-size:8.5pt;
+  }
+  .flow-node b { display:block; font-size:14pt; margin-bottom:.8mm }
+  .flow-node:not(:last-child):after {
+    content:"›"; position:absolute; right:-3.3mm; top:50%; transform:translateY(-50%);
+    z-index:2; color:#0f83ac; font-size:18pt; font-weight:900;
+  }
+  .screen-frame {
+    margin:5mm 0; padding:2.2mm; border-radius:7mm;
+    background:linear-gradient(145deg,#062046,#179dc1);
+    box-shadow:0 3mm 9mm rgba(4,49,96,.18);
+  }
+  .screen-frame img {
+    display:block; width:100%; border-radius:5.5mm; border:1px solid rgba(255,255,255,.65);
+  }
+  .screen-caption { padding:2mm 2mm 0; color:#e9feff; font-size:7.8pt }
+  .toc { columns:2; column-gap:6mm }
+  .toc a {
+    display:flex; break-inside:avoid; align-items:center; justify-content:space-between;
+    margin:0 0 1.8mm; padding:2.2mm 3mm; border:1px solid #d2e8f0;
+    border-radius:4mm; color:var(--ink); text-decoration:none;
+    background:linear-gradient(90deg,#f8fdff,#e9f9fc);
+  }
+  .toc a span { padding-right:2mm }
+  .toc a b { color:#0b99bd; font-size:13pt }
+  .toc .toc-1 { font-weight:800; color:#07558b; background:linear-gradient(90deg,#ddf7ff,#e9ffe4) }
+
+  article { counter-reset:steps }
+  .chapter-title {
+    page-break-before:always; margin:0 0 7mm!important; padding:11mm 8mm 7mm!important;
+    border-radius:0 0 12mm 12mm; color:white!important;
+    background:
+      radial-gradient(circle at 89% 16%,rgba(125,246,233,.56),transparent 23%),
+      linear-gradient(135deg,#061b3b,#075c95 64%,#13c4cb);
+    box-shadow:inset 0 1px rgba(255,255,255,.5),0 3mm 9mm rgba(4,55,99,.16);
+  }
+  article > h1:first-child { page-break-before:auto }
+  h1 { font-size:26pt; line-height:1.12; color:var(--deep); margin:8mm 0 5mm }
+  h2 { font-size:16.5pt; line-height:1.2; color:#0a527f; margin:8mm 0 3mm; break-after:avoid }
+  h2.numbered-title {
+    padding:4mm 5mm; border-radius:6mm;
+    background:linear-gradient(100deg,#ddf8ff,#f8ffff 63%,#efffe1);
+    border-left:2.2mm solid #11b9cd; box-shadow:inset 0 1px white;
+  }
+  h2.requirement-title {
+    padding:4mm 5mm; border:1px solid #9edee7; border-radius:7mm;
+    background:linear-gradient(145deg,#effeff,#dff7ff 60%,#f0ffe5);
+    box-shadow:inset 0 1px white,0 2mm 6mm rgba(13,107,143,.1);
+  }
+  h3 { font-size:12.5pt; color:#117099; margin:5.5mm 0 2mm; break-after:avoid }
+  h4 { font-size:10.8pt; color:var(--deep); margin:4mm 0 1.5mm }
+  p { margin:0 0 3mm; orphans:3; widows:3 }
+  strong { color:#092f57 }
+  a { color:#087da5 }
+  code {
+    font-family:Consolas,"SFMono-Regular",monospace; padding:.3mm 1mm;
+    border-radius:2mm; background:#e5f3f8; color:#063f68; font-size:9pt;
+  }
+  ul,ol { margin:2mm 0 4mm; padding-left:7mm }
+  li { margin:1.1mm 0; break-inside:avoid }
+  ol { list-style:none; padding-left:0; counter-reset:item }
+  ol > li {
+    position:relative; padding:2.2mm 3mm 2.2mm 11mm; margin:1.5mm 0;
+    border-radius:4mm; background:linear-gradient(90deg,#f2fbfe,#fff);
+    border:1px solid #d8edf3; counter-increment:item;
+  }
+  ol > li:before {
+    content:counter(item); position:absolute; left:2.2mm; top:1.7mm;
+    width:6.5mm; height:6.5mm; border-radius:50%; display:grid; place-items:center;
+    color:white; font-size:8pt; font-weight:800;
+    background:linear-gradient(145deg,#13d0d4,#126ab0);
+    box-shadow:inset 0 1px rgba(255,255,255,.8);
+  }
+  .checklist { list-style:none; padding:0 }
+  .check-item {
+    display:flex; gap:2.5mm; align-items:flex-start; padding:2mm;
+    border-bottom:1px solid #dcebf0;
+  }
+  .box {
+    width:5mm; height:5mm; flex:0 0 5mm; border:1.3px solid #1594ad;
+    border-radius:1.5mm; background:#f5feff; display:grid; place-items:center;
+    color:#148b6f; font-size:8pt;
+  }
+  .aero-divider {
+    height:13mm; display:flex; justify-content:center; align-items:center;
+    gap:2mm; margin:4mm 0;
+  }
+  .aero-divider:before,.aero-divider:after {
+    content:""; width:31mm; height:1px; background:linear-gradient(90deg,transparent,#7bcbd8);
+  }
+  .aero-divider:after { transform:scaleX(-1) }
+  .aero-divider i {
+    display:block; width:3.2mm; height:3.2mm; border-radius:50%;
+    background:linear-gradient(145deg,#dffffb,#19c8d8 52%,#1267ac);
+    box-shadow:inset 0 1px white;
+  }
+  .aero-divider i:nth-child(2) { width:5mm; height:5mm }
+  .callout {
+    margin:4mm 0; padding:4mm 5mm 4mm 14mm; border-radius:6mm;
+    position:relative; break-inside:avoid; border:1px solid #9fdce7;
+    background:linear-gradient(135deg,#ecfcff,#f9ffff);
+  }
+  .callout:before {
+    content:"i"; position:absolute; left:4mm; top:4mm; width:6.5mm; height:6.5mm;
+    border-radius:50%; display:grid; place-items:center;
+    background:linear-gradient(145deg,#68eff0,#0d77af); color:white; font-weight:900;
+    box-shadow:inset 0 1px white;
+  }
+  .callout strong { display:block; margin-bottom:1mm; color:#086181 }
+  .callout p { margin:0 }
+  .callout.important {
+    border-color:#e3bf78; background:linear-gradient(135deg,#fff8e9,#fffdf6);
+  }
+  .callout.important:before {
+    content:"!"; background:linear-gradient(145deg,#ffd269,#b66d0b);
+  }
+  .callout.important strong { color:#8e560b }
+  .callout.warning { border-color:#e8a9b7; background:#fff3f6 }
+  .callout.warning:before {
+    content:"!"; background:linear-gradient(145deg,#fa7898,#a72b4d);
+  }
+  .table-wrap {
+    margin:4mm 0; border:1px solid #bcdce7; border-radius:5mm; overflow:hidden;
+    box-shadow:0 1.5mm 5mm rgba(7,70,110,.08);
+  }
+  table { width:100%; border-collapse:collapse; font-size:8.45pt }
+  th {
+    padding:2.8mm 3mm; text-align:left; color:white;
+    background:linear-gradient(110deg,#082d5d,#0875a7 70%,#11b9c3);
+    vertical-align:bottom;
+  }
+  td { padding:2.5mm 3mm; border-top:1px solid #d7eaf0; vertical-align:top }
+  tbody tr:nth-child(even) td { background:#f1fbfd }
+  tr { break-inside:avoid }
+  blockquote {
+    margin:4mm 0; padding:4mm 5mm; border-left:2mm solid #25bacc;
+    background:#eefcff; color:#285871;
+  }
+  .code {
+    padding:5mm; border-radius:5mm; background:#061a32; color:#dcfcff;
+    white-space:pre-wrap; overflow-wrap:anywhere; break-inside:avoid;
+  }
+  .code span {
+    display:block; color:#72e9ea; text-transform:uppercase;
+    font-size:7.5pt; letter-spacing:.12em; margin-bottom:2mm;
+  }
+  .code code { background:none; color:inherit; padding:0 }
+
+  @media screen {
+    body { max-width:210mm; margin:auto; box-shadow:0 0 35px #b6cbd5 }
+    .front,article { padding:16mm }
+    .cover { height:297mm }
+  }
+  @media print {
+    .front { padding:0 }
+    a { color:inherit; text-decoration:none }
+  }
+</style>
+</head>
+<body>
+  <section class="cover">
+    <div class="cover-grid"></div>
+    <span class="bubble b1"></span>
+    <span class="bubble b2"></span>
+    <span class="bubble b3"></span>
+    <span class="bubble b4"></span>
+    <div class="cover-wave"></div>
+    <div class="cover-content">
+      <div class="brand"><span class="brand-orb">S</span>SAGAB · Unidad Educativa Bellini</div>
+      <div class="cover-console">
+        <div class="eyebrow">Guía oficial para personas usuarias</div>
+        <h1>Manual de<br>usuario</h1>
+        <div class="subtitle">Todo el sistema explicado paso a paso, con rutas por rol, resultados esperados y ayuda ante errores.</div>
+        <div class="edition">Edición auditada · Agosto de 2026 · Lectura amigable A4</div>
+      </div>
+    </div>
+    <div class="cover-metrics">
+      <div><b>7</b>perfiles</div>
+      <div><b>22</b>funciones reales</div>
+      <div><b>18</b>requisitos de calidad</div>
+      <div><b>24</b>secciones guiadas</div>
+    </div>
+  </section>
+
+  <section class="front">
+    <div class="front-hero">
+      <div class="eyebrow" style="color:#0878a1">Bienvenido a SAGAB</div>
+      <h1>Una guía para hacer las cosas con tranquilidad</h1>
+      <p>Este documento usa lenguaje cotidiano. Cada flujo indica qué preparar, dónde entrar, qué pulsar, cómo saber si funcionó y qué evitar.</p>
+    </div>
+    <h2>La secuencia que protege su trabajo</h2>
+    <div class="quick-flow">
+      <div class="flow-node"><b>1</b>Confirme su rol</div>
+      <div class="flow-node"><b>2</b>Seleccione contexto</div>
+      <div class="flow-node"><b>3</b>Revise y guarde</div>
+      <div class="flow-node"><b>4</b>Compruebe éxito</div>
+    </div>
+    <div class="front-grid">
+      <div class="hub-card"><b>Secretaría</b><span>Personas, matrículas, finanzas, mensajes y calendario.</span></div>
+      <div class="hub-card"><b>Docente</b><span>Clase activa, asistencia, deberes, recursos y notas.</span></div>
+      <div class="hub-card"><b>DECE y Auditoría</b><span>Seguimiento confidencial y trazabilidad de solo lectura.</span></div>
+      <div class="hub-card"><b>Familias y estudiantes</b><span>Notas, asistencia, deberes, pagos y comunicaciones propias.</span></div>
+    </div>
+    <h2>Interfaz real de acceso</h2>
+    <div class="screen-frame">
+      <img src="assets/sagab-login.png" alt="Pantalla real de inicio de sesión de SAGAB">
+      <div class="screen-caption">Captura del frontend real construido durante la auditoría. No contiene cuentas ni datos personales.</div>
+    </div>
+    <h2>Índice de consulta</h2>
+    <nav class="toc">{{TOC}}</nav>
+  </section>
+
+  <article>{{CONTENT}}</article>
+</body>
+</html>

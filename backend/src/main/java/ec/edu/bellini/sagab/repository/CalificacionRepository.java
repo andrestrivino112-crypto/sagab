@@ -7,9 +7,11 @@ import org.springframework.data.repository.query.Param;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Optional;
 
 public interface CalificacionRepository extends JpaRepository<Calificacion, Long> {
     List<Calificacion> findByIdAsignacionAndParcial(Long idAsignacion, short parcial);
+    Optional<Calificacion> findByEstudianteIdAndIdAsignacionAndParcial(Long idEstudiante, Long idAsignacion, short parcial);
     List<Calificacion> findByEstudianteIdOrderByParcialAsc(Long idEstudiante);
 
     /** Trae de una sola consulta las calificaciones ya existentes de un lote de estudiantes (evita N+1 en registrarMasivo). */

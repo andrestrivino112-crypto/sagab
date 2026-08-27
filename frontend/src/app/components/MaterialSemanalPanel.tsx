@@ -47,7 +47,6 @@ export function MaterialSemanalPanel({ idAsignacion, materiales, onChanged, toas
   const [publicando, setPublicando] = useState(false);
   const [confirmacion, setConfirmacion] = useState<string | null>(null);
   const asignacionActual = useRef(idAsignacion);
-  asignacionActual.current = idAsignacion;
 
   const [editando, setEditando] = useState<RecursoAcademicoResponse | null>(null);
   const [editNombre, setEditNombre] = useState("");
@@ -77,6 +76,7 @@ export function MaterialSemanalPanel({ idAsignacion, materiales, onChanged, toas
   };
 
   useEffect(() => {
+    asignacionActual.current = idAsignacion;
     limpiarFormulario();
     setModoEnlace(false);
     setConfirmacion(null);

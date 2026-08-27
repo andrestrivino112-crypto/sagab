@@ -1,6 +1,7 @@
 package ec.edu.bellini.sagab.exception;
 
 import ec.edu.bellini.sagab.service.EventoSeguridadService;
+import ec.edu.bellini.sagab.web.ClientIpResolver;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -37,9 +38,12 @@ public class GlobalExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
     private final EventoSeguridadService eventos;
+    private final ClientIpResolver clientIpResolver;
 
-    public GlobalExceptionHandler(EventoSeguridadService eventos) {
+    public GlobalExceptionHandler(EventoSeguridadService eventos,
+                                  ClientIpResolver clientIpResolver) {
         this.eventos = eventos;
+        this.clientIpResolver = clientIpResolver;
     }
 
     @ExceptionHandler(BadCredentialsException.class)
@@ -49,7 +53,9 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(LockedException.class)
     public ResponseEntity<Map<String, Object>> bloqueada(LockedException e) {
-        return error(HttpStatus.LOCKED, e.getMessage());
+        // No distinguir una cuenta inexistente de una inactiva o temporalmente bloqueada:
+        // una respuesta/estado diferente permitiría enumerar usernames válidos desde el login.
+        return error(HttpStatus.UNAUTHORIZED, "Credenciales inválidas");
     }
 
     @ExceptionHandler(AccessDeniedException.class)
@@ -60,7 +66,7 @@ public class GlobalExceptionHandler {
         if (!(e instanceof AuditedAccessDeniedException)) {
             try {
                 eventos.accesoDenegado(actor, "Acceso denegado por autorización de método",
-                        request.getRemoteAddr(), request.getHeader("User-Agent"));
+                        clientIpResolver.resolver(request), request.getHeader("User-Agent"));
             } catch (RuntimeException auditError) {
                 log.warn("No se pudo auditar un acceso denegado a {}", request.getRequestURI());
             }

@@ -1,5 +1,9 @@
 package ec.edu.bellini.sagab.dto;
 
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+
 public class EstudianteDtos {
     public record EstudianteResumen(Long id, String codigo, String nombreCompleto) {}
 
@@ -8,6 +12,27 @@ public class EstudianteDtos {
 
     /** Nómina administrativa del año lectivo activo. */
     public record EstudianteMatriculado(
-            Long idEstudiante, String codigo, String nombreCompleto,
-            String curso, String paralelo, String anioLectivo) {}
+            Long idEstudiante,
+            String codigo,
+            String nombreCompleto,
+            String cedula,
+            LocalDate fechaNacimiento,
+            String genero,
+            String curso,
+            String paralelo,
+            String anioLectivo,
+            String telefono,
+            String tipoSangre,
+            String condicionMedica,
+            String institucionProcedencia,
+            String contactoEmergencia,
+            List<String> documentosEntregados,
+            String representanteNombres,
+            String representanteApellidos,
+            String representanteCedula,
+            String parentesco,
+            String representanteEmail,
+            String representanteTelefono,
+            String direccion,
+            Instant fechaMatricula) {}
 }

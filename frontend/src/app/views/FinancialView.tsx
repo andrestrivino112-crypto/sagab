@@ -119,7 +119,7 @@ export function FinancialView() {
     <div>
       <TopBar title="Estado de Cuenta"
         subtitle={estudiante ? `${estudiante.nombreCompleto}${estudiante.paralelo ? ` · ${estudiante.paralelo}` : ""}` : "Busque un estudiante"} />
-      <div className="p-6 space-y-5">
+      <div className="space-y-5 p-4 sm:p-6">
         {/* Comprobantes de transferencia pendientes de revisión */}
         {cola.length > 0 && (
           <div className="bg-white rounded-xl border border-amber-200 shadow-sm overflow-hidden">

@@ -60,7 +60,7 @@ function localInput(value: string) {
 function defaultDraft(key: string): Draft {
   return {
     titulo: "", descripcion: "", inicio: `${key}T08:00`, fin: `${key}T09:00`, lugar: "",
-    categoria: "INSTITUCIONAL", color: "#2E75B6", estado: "BORRADOR", publicarEn: "",
+    categoria: "INSTITUCIONAL", color: "#2E75B6", estado: "PUBLICADO", publicarEn: "",
     adjuntoNombre: "", adjuntoUrl: "",
   };
 }
@@ -125,7 +125,7 @@ export function CalendarView({ rol, embed = false, onOpenRelated }: {
     try { setItems(await calendarioApi.listar(dateKey(range.start), dateKey(range.end))); }
     catch (e) { setError(e instanceof ApiError ? e.message : "No se pudo cargar el calendario."); }
     finally { setLoading(false); setRefreshing(false); }
-  }, [range.end.getTime(), range.start.getTime()]);
+  }, [range]);
 
   useEffect(() => { void cargar(true); }, [cargar]);
   useEffect(() => {
@@ -139,7 +139,7 @@ export function CalendarView({ rol, embed = false, onOpenRelated }: {
   }, [anchor, storageKey, vista]);
 
   const itemsOn = useCallback((key: string) => items.filter(item => dateKey(item.inicio) <= key && dateKey(item.fin) >= key), [items]);
-  const cells = useMemo(() => dateRange(range.start, range.end), [range.end.getTime(), range.start.getTime()]);
+  const cells = useMemo(() => dateRange(range.start, range.end), [range]);
   const title = vista === "month"
     ? new Intl.DateTimeFormat("es-EC", { month: "long", year: "numeric" }).format(anchor)
     : vista === "week" ? `${new Intl.DateTimeFormat("es-EC", { day: "numeric", month: "short" }).format(range.start)} – ${new Intl.DateTimeFormat("es-EC", { day: "numeric", month: "short", year: "numeric" }).format(range.end)}`

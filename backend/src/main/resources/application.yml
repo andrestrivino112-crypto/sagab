@@ -4,7 +4,7 @@ spring:
   datasource:
     url: jdbc:postgresql://${SAGAB_DB_HOST:localhost}:${SAGAB_DB_PORT:5432}/${SAGAB_DB_NAME:sagab}?currentSchema=sagab
     username: ${SAGAB_DB_USER:sagab_app}
-    password: ${SAGAB_DB_PASSWORD:CAMBIAR_EN_PRODUCCION_app}
+    password: ${SAGAB_DB_PASSWORD}
     hikari:
       maximum-pool-size: 20
       minimum-idle: 5
@@ -31,20 +31,37 @@ spring:
 
 server:
   port: ${PORT:8080}
+  # SAGAB solo confía en cabeceras de proxy mediante ClientIpResolver y su lista explícita.
+  # Evita que una conexión directa pueda falsear Forwarded/X-Forwarded-*.
+  forward-headers-strategy: none
   error:
     include-stacktrace: never   # no filtrar detalles internos al cliente
-  # En producción: habilitar HTTPS (RNF-03) con certificado y forzar redirección
 
 sagab:
+  institucion:
+    nombre: ${SAGAB_INSTITUTION_NAME:Unidad Educativa Bellini}
+    dominio-estudiantes: ${SAGAB_STUDENT_EMAIL_DOMAIN:estudiante.bellini.edu.ec}
   jwt:
     # Clave HMAC-SHA256 de al menos 32 bytes. Definir por variable de entorno en producción.
-    secret: ${SAGAB_JWT_SECRET:CAMBIAR-ESTA-CLAVE-POR-UNA-DE-32+-BYTES-ALEATORIA}
-    access-minutes: 30
+    secret: ${SAGAB_JWT_SECRET}
+    access-minutes: ${SAGAB_JWT_ACCESS_MINUTES:15}
+    issuer: ${SAGAB_JWT_ISSUER:sagab-api}
+    audience: ${SAGAB_JWT_AUDIENCE:sagab-web}
   seguridad:
     max-intentos-fallidos: 5
     minutos-bloqueo: 15
+    rate-limit:
+      ventana-segundos: ${SAGAB_RATE_LIMIT_WINDOW_SECONDS:60}
+      login-intentos: ${SAGAB_RATE_LIMIT_LOGIN_ATTEMPTS:10}
+      credenciales-intentos: ${SAGAB_RATE_LIMIT_CREDENTIAL_ATTEMPTS:20}
+    proxies-confiables: ${SAGAB_TRUSTED_PROXY_CIDRS:127.0.0.1/32,172.16.0.0/12}
   cors:
     origenes: ${SAGAB_CORS:http://localhost:5173}
+  public-url: ${SAGAB_PUBLIC_URL:http://localhost:8088}
+  invitaciones:
+    modo-envio: ${SAGAB_INVITATION_DELIVERY:EMAIL}
+    activacion-horas: ${SAGAB_INVITATION_ACTIVATION_HOURS:24}
+    recuperacion-minutos: ${SAGAB_INVITATION_RECOVERY_MINUTES:30}
   storage:
     # S3-compatible es el proveedor recomendado. Cuando no hay SAGAB_S3_*, se usa almacenamiento
     # local real; en producción ese directorio debe estar montado sobre un volumen persistente.
@@ -57,12 +74,16 @@ sagab:
     # Vacío por defecto: StorageService emite una ruta relativa al origen actual. Definir una
     # URL absoluta solo cuando API y frontend se publiquen en orígenes distintos.
     public-base-url: ${SAGAB_PUBLIC_API_URL:}
+    # Debe ser distinto del secreto JWT en producción. Firma solo enlaces locales efímeros.
+    download-signing-secret: ${SAGAB_DOWNLOAD_SIGNING_SECRET:${SAGAB_JWT_SECRET}}
   uploads:
     max-mb-deberes: ${SAGAB_UPLOAD_MAX_MB_DEBERES:15}
     max-mb-comprobante: ${SAGAB_UPLOAD_MAX_MB_COMPROBANTE:8}
     max-mb-recursos: ${SAGAB_UPLOAD_MAX_MB_RECURSOS:100}
 
 logging:
+  pattern:
+    level: "%5p [requestId:%X{requestId:-sin-id}]"
   level:
     # Evita que un DEBUG global del entorno registre cuerpos HTTP, SQL o datos sensibles.
     org.springframework: INFO
@@ -70,3 +91,24 @@ logging:
     org.springframework.security: INFO
     org.hibernate.SQL: INFO
     ec.edu.bellini.sagab: INFO
+
+management:
+  server:
+    port: ${SAGAB_MANAGEMENT_PORT:9090}
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db,sagabStorage
+        liveness:
+          include: livenessState
+  metrics:
+    tags:
+      application: sagab-backend

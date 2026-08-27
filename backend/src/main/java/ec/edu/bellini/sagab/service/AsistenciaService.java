@@ -86,15 +86,18 @@ public class AsistenciaService {
         }
         asistencias.saveAll(paraGuardar);
 
+        Map<Long, Long> consecutivasPorEstudiante = asistencias
+                .contarAusenciasConsecutivasPorParalelo(req.idParalelo()).stream()
+                .collect(Collectors.toMap(
+                        AsistenciaRepository.AusenciasConsecutivasProjection::getIdEstudiante,
+                        AsistenciaRepository.AusenciasConsecutivasProjection::getConsecutivas));
         for (AsistenciaDtos.MarcaRequest m : req.marcas()) {
-            if (m.estado() == Asistencia.EstadoAsistencia.AUSENCIA_INJUSTIFICADA) {
-                long consecutivas = asistencias.contarAusenciasConsecutivas(m.idEstudiante());
-                if (consecutivas >= 3) {
-                    Estudiante est = estudiantesPorId.get(m.idEstudiante());
-                    alertas.add(Map.of("idEstudiante", est.getId(),
-                                       "estudiante", est.nombreCompleto(),
-                                       "ausenciasConsecutivas", consecutivas));
-                }
+            long consecutivas = consecutivasPorEstudiante.getOrDefault(m.idEstudiante(), 0L);
+            if (m.estado() == Asistencia.EstadoAsistencia.AUSENCIA_INJUSTIFICADA && consecutivas >= 3) {
+                Estudiante est = estudiantesPorId.get(m.idEstudiante());
+                alertas.add(Map.of("idEstudiante", est.getId(),
+                                   "estudiante", est.nombreCompleto(),
+                                   "ausenciasConsecutivas", consecutivas));
             }
         }
         return Map.of("fecha", fecha, "registrados", req.marcas().size(), "alertasDece", alertas);

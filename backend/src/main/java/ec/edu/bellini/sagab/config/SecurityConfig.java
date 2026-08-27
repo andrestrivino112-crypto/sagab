@@ -1,6 +1,7 @@
 package ec.edu.bellini.sagab.config;
 
 import ec.edu.bellini.sagab.middleware.JwtAuthFilter;
+import ec.edu.bellini.sagab.middleware.AuthRateLimitFilter;
 import ec.edu.bellini.sagab.middleware.SecurityFailureHandler;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -42,6 +43,7 @@ public class SecurityConfig {
 
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http, JwtAuthFilter jwtFilter,
+                                           AuthRateLimitFilter rateLimitFilter,
                                            SecurityFailureHandler failureHandler) throws Exception {
         http.csrf(csrf -> csrf.disable())               // API stateless con JWT: CSRF no aplica
             .cors(cors -> cors.configurationSource(corsSource()))
@@ -54,7 +56,10 @@ public class SecurityConfig {
                 .authenticationEntryPoint(failureHandler)
                 .accessDeniedHandler(failureHandler))
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/auth/login",
+                        "/api/auth/recuperacion/solicitar",
+                        "/api/auth/recuperacion/completar",
+                        "/api/auth/activacion/completar").permitAll()
                 // Descarga local firmada y de corta duración. El token HMAC sustituye al JWT
                 // porque window.open/img no pueden adjuntar Authorization; el permiso del
                 // recurso se verifica antes de emitir el enlace.
@@ -79,7 +84,8 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/finanzas/pagos/transferencia").hasAnyRole("REPRESENTANTE", "ESTUDIANTE")
                 .requestMatchers("/api/finanzas/**").hasAnyRole("ADMIN", "SUPER_ADMIN")
                 .anyRequest().authenticated())
-            .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class);
+            .addFilterBefore(rateLimitFilter, UsernamePasswordAuthenticationFilter.class)
+            .addFilterAfter(jwtFilter, AuthRateLimitFilter.class);
         return http.build();
     }
 

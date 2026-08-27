@@ -3,11 +3,18 @@ import { AlertCircle, Eye, EyeOff, KeyRound, Loader2 } from "lucide-react";
 import { cambiarClave } from "../../api/auth";
 import { ApiError } from "../../api/client";
 import { Btn } from "../components/Btn";
+import { AeroBackdrop } from "../components/AeroBackdrop";
+import {
+  PASSWORD_LENGTH_MESSAGE,
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+  passwordLengthIsValid,
+} from "../passwordPolicy";
 
 /**
  * Pantalla obligatoria tras el primer login (o cuando un admin resetea la clave de alguien):
  * el backend marca debeCambiarClave=true y el usuario no puede continuar sin cambiarla
- * (la contraseña inicial suele ser predecible: la cédula del estudiante, una clave temporal, etc.).
+ * La cuenta no puede acceder a ninguna otra función hasta establecer una frase segura.
  */
 export function CambiarClaveScreen({ nombre, onCompletado, onLogout }: {
   nombre: string; onCompletado: () => void; onLogout: () => void;
@@ -21,7 +28,9 @@ export function CambiarClaveScreen({ nombre, onCompletado, onLogout }: {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (claveNueva.length < 8) { setError("La nueva contraseña debe tener al menos 8 caracteres."); return; }
+    if (!passwordLengthIsValid(claveNueva)) {
+      setError(PASSWORD_LENGTH_MESSAGE); return;
+    }
     if (claveNueva !== confirmacion) { setError("Las contraseñas no coinciden."); return; }
     if (claveNueva === claveActual) { setError("La nueva contraseña debe ser distinta de la actual."); return; }
     setLoading(true);
@@ -37,9 +46,10 @@ export function CambiarClaveScreen({ nombre, onCompletado, onLogout }: {
   };
 
   return (
-    <main className="min-h-screen bg-[#F5F7FA] flex items-center justify-center p-4" style={{ fontFamily: "'Inter', sans-serif" }}>
-      <div className="w-full max-w-md">
-        <div className="text-center mb-8">
+    <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#DFF5FF] p-4" style={{ fontFamily: "'Inter', sans-serif" }}>
+      <AeroBackdrop />
+      <div className="relative z-[1] w-full max-w-md">
+        <div className="mb-5 text-center sm:mb-8">
           <div className="inline-flex items-center justify-center w-16 h-16 bg-[#1F4E79] rounded-2xl mb-4 shadow-lg">
             <KeyRound size={32} className="text-white" aria-hidden="true" />
           </div>
@@ -47,7 +57,7 @@ export function CambiarClaveScreen({ nombre, onCompletado, onLogout }: {
           <p className="text-sm text-gray-500 mt-1">Hola {nombre}, por seguridad debe establecer una nueva contraseña antes de continuar.</p>
         </div>
 
-        <form onSubmit={submit} className="bg-white rounded-2xl shadow-sm border border-[rgba(31,78,121,0.12)] p-8">
+        <form onSubmit={submit} className="rounded-2xl border border-white/70 bg-white/90 p-5 shadow-[0_20px_60px_rgba(10,74,126,0.22)] backdrop-blur-sm sm:p-8">
           {error && (
             <div role="alert" className="mb-5 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-[#C62828]">
               <AlertCircle size={15} className="mt-0.5 flex-shrink-0" aria-hidden="true" />
@@ -66,7 +76,8 @@ export function CambiarClaveScreen({ nombre, onCompletado, onLogout }: {
             <label htmlFor="clave-nueva" className="block text-sm font-medium text-gray-700 mb-1.5">Nueva contraseña</label>
             <div className="relative">
               <input id="clave-nueva" type={mostrar ? "text" : "password"} value={claveNueva}
-                onChange={e => setClaveNueva(e.target.value)} autoComplete="new-password" minLength={8}
+                onChange={e => setClaveNueva(e.target.value)} autoComplete="new-password"
+                minLength={PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_LENGTH}
                 aria-describedby="clave-nueva-ayuda"
                 className="w-full px-3 py-2.5 pr-10 rounded-lg border border-gray-300 text-sm bg-white outline-none focus:border-[#2E75B6] focus:ring-2 focus:ring-[#2E75B6]/20" />
               <button type="button" onClick={() => setMostrar(!mostrar)}
@@ -75,13 +86,16 @@ export function CambiarClaveScreen({ nombre, onCompletado, onLogout }: {
                 {mostrar ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
               </button>
             </div>
-            <p id="clave-nueva-ayuda" className="text-xs text-gray-500 mt-1">Mínimo 8 caracteres.</p>
+            <p id="clave-nueva-ayuda" className="text-xs text-gray-500 mt-1">
+              Use una contraseña única de 8 a 64 caracteres que no contenga su nombre, usuario ni documento.
+            </p>
           </div>
 
           <div className="mb-6">
             <label htmlFor="clave-confirmar" className="block text-sm font-medium text-gray-700 mb-1.5">Confirmar nueva contraseña</label>
             <input id="clave-confirmar" type={mostrar ? "text" : "password"} value={confirmacion}
               onChange={e => setConfirmacion(e.target.value)} autoComplete="new-password"
+              minLength={PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_LENGTH}
               className="w-full px-3 py-2.5 rounded-lg border border-gray-300 text-sm bg-white outline-none focus:border-[#2E75B6] focus:ring-2 focus:ring-[#2E75B6]/20" />
           </div>
 

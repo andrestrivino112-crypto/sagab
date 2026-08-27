@@ -12,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.time.*;
+import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -20,6 +21,9 @@ import java.util.stream.Collectors;
 public class CalendarioService {
     private static final ZoneId ZONA = ZoneId.of("America/Guayaquil");
     private static final int MAX_DIAS_CONSULTA = 370;
+    private static final DateTimeFormatter FECHA_NOTIFICACION = DateTimeFormatter.ofPattern(
+            "EEEE d 'de' MMMM 'a las' HH:mm", Locale.forLanguageTag("es-EC"));
+    private static final List<String> ROLES_NOTIFICADOS = List.of("DOCENTE", "ESTUDIANTE");
 
     private final EventoCalendarioRepository eventos;
     private final EventoCalendarioAdjuntoRepository adjuntosEvento;
@@ -32,6 +36,7 @@ public class CalendarioService {
     private final FechasEcuadorService fechasEcuador;
     private final StorageService storage;
     private final FileValidationService validacionArchivos;
+    private final NotificacionService notificaciones;
     private final long maxBytesAdjunto;
 
     public CalendarioService(EventoCalendarioRepository eventos, EventoCalendarioAdjuntoRepository adjuntosEvento,
@@ -40,6 +45,7 @@ public class CalendarioService {
                              UsuarioRepository usuarios, EstudianteRepository estudiantes,
                              RepresentanteRepository representantes, FechasEcuadorService fechasEcuador,
                              StorageService storage, FileValidationService validacionArchivos,
+                             NotificacionService notificaciones,
                              @Value("${sagab.uploads.max-mb-deberes}") long maxMbAdjunto) {
         this.eventos = eventos;
         this.adjuntosEvento = adjuntosEvento;
@@ -52,6 +58,7 @@ public class CalendarioService {
         this.fechasEcuador = fechasEcuador;
         this.storage = storage;
         this.validacionArchivos = validacionArchivos;
+        this.notificaciones = notificaciones;
         this.maxBytesAdjunto = maxMbAdjunto * 1024 * 1024;
     }
 
@@ -96,15 +103,24 @@ public class CalendarioService {
         EventoCalendario evento = new EventoCalendario();
         aplicar(evento, req);
         evento.setCreador(usuarioActual(auth));
-        return eventoResponse(eventos.save(evento), List.of());
+        EventoCalendario guardado = eventos.save(evento);
+        if (guardado.getEstado() == EventoCalendario.Estado.PUBLICADO) {
+            notificarPublicacion(guardado);
+        }
+        return eventoResponse(guardado, List.of());
     }
 
     @Transactional
     public CalendarioDtos.CalendarioItemResponse editar(Long id, CalendarioDtos.GuardarEventoRequest req) {
         EventoCalendario evento = eventos.findById(id)
                 .orElseThrow(() -> new NoSuchElementException("El evento no existe"));
+        boolean publicarPorPrimeraVez = evento.getEstado() != EventoCalendario.Estado.PUBLICADO
+                && req.estado() == EventoCalendario.Estado.PUBLICADO;
         aplicar(evento, req);
         EventoCalendario guardado = eventos.save(evento);
+        if (publicarPorPrimeraVez) {
+            notificarPublicacion(guardado);
+        }
         return eventoResponse(guardado, adjuntosEvento.findByEventoIdOrderByCreadoEnDesc(guardado.getId()));
     }
 
@@ -208,6 +224,14 @@ public class CalendarioService {
         evento.setPublicarEn(req.estado() == EventoCalendario.Estado.PROGRAMADO ? req.publicarEn() : null);
         evento.setAdjuntoNombre(adjuntoNombre);
         evento.setAdjuntoUrl(adjuntoUrl);
+    }
+
+    private void notificarPublicacion(EventoCalendario evento) {
+        String fecha = evento.getInicio().atZoneSameInstant(ZONA).format(FECHA_NOTIFICACION);
+        String mensaje = "Revisa tu calendario: tienes una nueva actividad. \""
+                + evento.getTitulo() + "\" será el " + fecha + ".";
+        notificaciones.crearParaRoles(
+                ROLES_NOTIFICADOS, Notificacion.TipoNotificacion.CALENDARIO, mensaje);
     }
 
     private List<Tarea> tareasVisibles(OffsetDateTime desde, OffsetDateTime hasta, Authentication auth) {

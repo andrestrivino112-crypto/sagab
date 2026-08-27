@@ -16,7 +16,9 @@ const fechaHora = (valor: string) => new Date(valor).toLocaleString("es-EC", {
   day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
 });
 
-export function AdminDashboard() {
+export function AdminDashboard({ mostrarActividadComplementaria = false }: {
+  mostrarActividadComplementaria?: boolean;
+}) {
   const navigate = useNavigate();
   const [resumen, setResumen] = useState<ResumenAdministrativo | null>(null);
   const [loading, setLoading] = useState(true);
@@ -45,14 +47,14 @@ export function AdminDashboard() {
         </div>
       </section>
 
-      {loading ? <div role="status" className="rounded-xl border border-gray-200 bg-white py-16 text-center text-sm text-gray-500"><Loader2 size={18} className="mr-2 inline animate-spin" />Cargando actividad de Secretaría…</div>
+      {loading ? <div role="status" className="rounded-xl border border-gray-200 bg-white py-16 text-center text-sm text-gray-500"><Loader2 size={18} className="mr-2 inline animate-spin" />Cargando resumen de Secretaría…</div>
         : resumen && <>
           <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
             <div className="mb-4 flex items-center justify-between"><div><h2 className="font-semibold text-[#1A1A1A]">Matrículas recientes</h2><p className="text-sm text-gray-500">Últimas altas del periodo activo</p></div><button type="button" onClick={() => navigate("/matriculados")} className="text-xs font-semibold text-[#2E75B6] hover:underline">Ver matriculados</button></div>
             {resumen.matriculasRecientes.length === 0 ? <EmptyState icon={Users} title="Sin matrículas recientes" description="No hay estudiantes activos registrados en el periodo actual." /> : <ul className="divide-y divide-gray-100">{resumen.matriculasRecientes.map(item => <li key={item.idEstudiante} className="flex items-start justify-between gap-3 py-3"><div className="min-w-0"><p className="truncate text-sm font-semibold text-gray-800">{item.nombreCompleto}</p><p className="text-xs text-gray-500">{item.codigo} · {item.curso} {item.paralelo}</p></div><span className="whitespace-nowrap text-[11px] text-gray-400">{fechaHora(item.creadoEn)}</span></li>)}</ul>}
           </section>
 
-          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+          {mostrarActividadComplementaria && <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
             <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
               <div className="mb-4 flex items-center justify-between"><div className="flex items-center gap-2"><CalendarDays size={18} className="text-[#2E75B6]" /><div><h2 className="font-semibold text-[#1A1A1A]">Próximos eventos</h2><p className="text-sm text-gray-500">Agenda institucional publicada</p></div></div><button type="button" onClick={() => navigate("/calendar")} className="text-xs font-semibold text-[#2E75B6] hover:underline">Abrir calendario</button></div>
               {resumen.proximosEventos.length === 0 ? <EmptyState icon={CalendarDays} title="Sin eventos próximos" description="No hay eventos publicados para los siguientes 45 días." /> : <ul className="divide-y divide-gray-100">{resumen.proximosEventos.map(evento => <li key={evento.idEvento} className="py-3"><p className="text-sm font-semibold text-gray-800">{evento.titulo}</p><p className="mt-1 flex items-center gap-1 text-xs text-gray-500"><Clock size={12} />{fechaHora(evento.inicio)}{evento.lugar ? ` · ${evento.lugar}` : ""}</p></li>)}</ul>}
@@ -62,7 +64,7 @@ export function AdminDashboard() {
               <div className="mb-4 flex items-center justify-between"><div className="flex items-center gap-2"><Mail size={18} className="text-[#2E75B6]" /><div><h2 className="font-semibold text-[#1A1A1A]">Mensajes recientes</h2><p className="text-sm text-gray-500">{resumen.mensajesNoLeidos} sin leer</p></div></div><button type="button" onClick={() => navigate("/messages")} className="text-xs font-semibold text-[#2E75B6] hover:underline">Abrir mensajes</button></div>
               {resumen.mensajesRecientes.length === 0 ? <EmptyState icon={Mail} title="Sin mensajes recientes" description="Los mensajes recibidos aparecerán aquí." /> : <ul className="divide-y divide-gray-100">{resumen.mensajesRecientes.map(mensaje => <li key={mensaje.idMensaje} className="flex items-start gap-3 py-3"><span className={`mt-1 h-2.5 w-2.5 flex-shrink-0 rounded-full ${mensaje.leido ? "bg-gray-300" : "bg-[#2E75B6]"}`} aria-label={mensaje.leido ? "Leído" : "No leído"} /><div className="min-w-0 flex-1"><div className="flex items-start justify-between gap-2"><p className={`truncate text-sm ${mensaje.leido ? "font-medium text-gray-700" : "font-semibold text-[#1A1A1A]"}`}>{mensaje.asunto}</p><span className="whitespace-nowrap text-[11px] text-gray-400">{fechaHora(mensaje.enviadoEn)}</span></div><p className="truncate text-xs text-gray-500">De: {mensaje.remitente} · {mensaje.leido ? "Leído" : "No leído"}</p></div></li>)}</ul>}
             </section>
-          </div>
+          </div>}
         </>}
     </div>
     {valoresAbiertos && <ValoresPendientesDrilldown onClose={() => setValoresAbiertos(false)} />}

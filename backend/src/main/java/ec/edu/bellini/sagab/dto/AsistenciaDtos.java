@@ -20,7 +20,7 @@ public class AsistenciaDtos {
      * no esté vacía y una marca incompleta llegaría sin rechazo hasta el guardado en BD. */
     public record RegistroDiarioRequest(@NotNull Integer idParalelo,
                                         LocalDate fecha,
-                                        @NotEmpty @Valid List<MarcaRequest> marcas) {}
+                                        @NotEmpty @Size(max = 45) @Valid List<MarcaRequest> marcas) {}
 
     public record RegistroResponse(LocalDate fecha, Asistencia.EstadoAsistencia estado, String justificacion) {}
 

@@ -21,9 +21,9 @@ public class CalificacionController {
 
     public CalificacionController(CalificacionService service) { this.service = service; }
 
-    /** Ingreso/edición masiva de notas — solo DOCENTE y ADMIN. */
+    /** Flujo heredado deshabilitado: las notas se originan únicamente en actividades calificadas. */
     @PostMapping
-    @PreAuthorize("hasAnyRole('DOCENTE','ADMIN','SUPER_ADMIN')")
+    @PreAuthorize("denyAll()")
     public List<CalificacionDtos.NotaResponse> registrar(
             @Valid @RequestBody CalificacionDtos.RegistroMasivoRequest req,
             Authentication auth) {
@@ -36,6 +36,13 @@ public class CalificacionController {
     public List<CalificacionDtos.NotaResponse> porAsignacion(
             @PathVariable Long idAsignacion, @PathVariable short parcial, Authentication auth) {
         return service.porAsignacion(idAsignacion, parcial, auth);
+    }
+
+    @GetMapping("/libro/asignacion/{idAsignacion}/parcial/{parcial}")
+    @PreAuthorize("hasAnyRole('DOCENTE','ADMIN','SUPER_ADMIN')")
+    public List<CalificacionDtos.LibroNotaResponse> libroAutomatico(
+            @PathVariable Long idAsignacion, @PathVariable short parcial, Authentication auth) {
+        return service.libroAutomatico(idAsignacion, parcial, auth);
     }
 
     /** Notas de un estudiante en todas sus materias — Portal Familiar. */
@@ -62,17 +69,17 @@ public class CalificacionController {
     @GetMapping("/{idEstudiante}/papeleta")
     @PreAuthorize("hasAnyRole('DOCENTE','ADMIN','SUPER_ADMIN')")
     public ResponseEntity<byte[]> papeleta(@PathVariable Long idEstudiante,
-            @RequestParam(required = false) Integer idPeriodo) {
-        byte[] pdf = service.generarPapeleta(idEstudiante, idPeriodo);
+            @RequestParam(required = false) Integer idPeriodo, Authentication auth) {
+        byte[] pdf = service.generarPapeleta(idEstudiante, idPeriodo, auth);
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_PDF)
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"papeleta-" + idEstudiante + ".pdf\"")
                 .body(pdf);
     }
 
-    /** Elimina una calificación — DOCENTE solo las propias, ADMIN cualquiera. */
+    /** Las notas registradas no se eliminan directamente; se corrigen mediante solicitud. */
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAnyRole('DOCENTE','ADMIN','SUPER_ADMIN')")
+    @PreAuthorize("denyAll()")
     public ResponseEntity<Void> eliminar(@PathVariable Long id, Authentication auth) {
         service.eliminar(id, auth);
         return ResponseEntity.noContent().build();

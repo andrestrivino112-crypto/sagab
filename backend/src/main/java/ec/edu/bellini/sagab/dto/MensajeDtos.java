@@ -15,7 +15,7 @@ public class MensajeDtos {
 
     /** Envío de un mensaje interno a uno o varios usuarios (destinatarios ya resueltos por id). */
     public record EnviarMensajeRequest(
-            @NotEmpty List<Long> idsDestinatarios,
+            @NotEmpty @Size(max = 500) List<@NotNull Long> idsDestinatarios,
             @NotBlank @Size(max = 150) String asunto,
             @NotBlank @Size(max = 10000) String cuerpo) {}
 
@@ -42,9 +42,9 @@ public class MensajeDtos {
      */
     public record EnviarBroadcastRequest(
             @NotNull GrupoDestinatario grupo,
-            List<Long> idsEstudiantes,
+            @Size(max = 500) List<@NotNull Long> idsEstudiantes,
             Integer idParalelo,
-            String curso,
+            @Size(max = 30) String curso,
             @NotBlank @Size(max = 150) String asunto,
             @NotBlank @Size(max = 10000) String cuerpo) {}
 

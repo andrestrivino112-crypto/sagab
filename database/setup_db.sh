@@ -3,6 +3,16 @@ set -euo pipefail
 
 DB_NAME="sagab"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+: "${SAGAB_DB_PASSWORD:?Defina SAGAB_DB_PASSWORD con un secreto aleatorio antes de inicializar}"
+SAGAB_INCLUDE_LEGACY_CATALOG="${SAGAB_INCLUDE_LEGACY_CATALOG:-true}"
+
+case "$SAGAB_INCLUDE_LEGACY_CATALOG" in
+  true|false) ;;
+  *)
+    echo "ERROR: SAGAB_INCLUDE_LEGACY_CATALOG debe ser true o false." >&2
+    exit 64
+    ;;
+esac
 
 command -v psql >/dev/null 2>&1 || {
   echo "ERROR: psql no está instalado o no está en PATH." >&2
@@ -13,7 +23,9 @@ if ! psql -lqt | cut -d'|' -f1 | grep -qw "$DB_NAME"; then
   echo "Creando base de datos '$DB_NAME'..."
   createdb "$DB_NAME"
 else
-  echo "Base de datos '$DB_NAME' ya existe."
+  echo "ERROR: la base '$DB_NAME' ya existe; este inicializador solo admite una base nueva." >&2
+  echo "Use Flyway para actualizar o el runbook de restore para recuperar; no reejecute el legado." >&2
+  exit 1
 fi
 
 # Orden real de ejecución (verificado contra una base de datos limpia): NO es el orden
@@ -34,13 +46,34 @@ for script in \
   23_indice_asistencia_dashboard.sql 25_notificacion_generica.sql \
   26_recursos_clase_semanal.sql 27_tarea_puntaje_adjuntos.sql \
   28_calendario_institucional.sql 29_seguimiento_dece.sql \
-  30_reparar_rol_estudiante.sql 31_super_admin_gestion_cuentas.sql; do
+  30_reparar_rol_estudiante.sql 31_super_admin_gestion_cuentas.sql \
+  33_solicitudes_cambio_nota.sql 34_notificacion_calendario.sql \
+  35_matricula_representante_sin_cuenta.sql \
+  36_eliminacion_segura_cuentas.sql; do
+  case "$script" in
+    32_catalogo_academico_2025_2026.sql|18_rubros_motivos_pago.sql)
+      if [[ "$SAGAB_INCLUDE_LEGACY_CATALOG" == "false" ]]; then
+        echo "  -> se omite $script (onboarding comercial obligatorio)"
+        continue
+      fi
+      ;;
+  esac
   echo "  -> $script"
-  psql -d "$DB_NAME" -f "$SCRIPT_DIR/$script"
+  # -X evita que un .psqlrc local altere la ejecución; ON_ERROR_STOP impide que un error SQL
+  # deje una base parcialmente migrada mientras el script continúa aparentando éxito.
+  psql -X -v ON_ERROR_STOP=1 -d "$DB_NAME" -f "$SCRIPT_DIR/$script"
 done
 
+psql -X -v ON_ERROR_STOP=1 -d "$DB_NAME" --set=app_password="$SAGAB_DB_PASSWORD" <<'SQL'
+ALTER ROLE sagab_app PASSWORD :'app_password';
+SQL
+
 echo ""
-echo "Base de datos estructural inicializada (26 scripts). Quedan pendientes de tu decisión,"
+echo "Legado SAGAB v36 inicializado (30 scripts). TODAVIA NO ARRANQUE EL BACKEND."
+echo "Aprovisione roles, registre el baseline 36 y aplique Flyway V37-V41 según:"
+echo "  docs/runbook-base-datos-produccion.md"
+echo ""
+echo "Los siguientes archivos quedan fuera del flujo comercial y requieren decisión explícita,"
 echo "en este orden si los ejecutas, porque contienen datos de prueba o cuentas de personas reales:"
 echo ""
 echo "  Solo desarrollo (datos ficticios, NO producción):"
@@ -55,7 +88,7 @@ echo "    psql -d $DB_NAME -f $SCRIPT_DIR/10_asignacion_saida_historia.sql   # r
 echo ""
 echo "Asegúrate de definir las variables de entorno antes de arrancar el backend:"
 echo "  export SAGAB_DB_USER=sagab_app"
-echo "  export SAGAB_DB_PASSWORD='CAMBIAR_EN_PRODUCCION_app'   # o la que hayas puesto en 04_roles_bd.sql"
+echo "  export SAGAB_DB_PASSWORD='<el mismo secreto usado al ejecutar este instalador>'"
 echo "  export SAGAB_JWT_SECRET=\"\$(openssl rand -base64 48)\""
 echo ""
 echo "Luego ejecuta desde backend: mvn spring-boot:run"

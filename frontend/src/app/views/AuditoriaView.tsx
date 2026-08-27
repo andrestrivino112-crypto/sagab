@@ -18,25 +18,36 @@ function fmt(fecha: string) {
 function CambiosTab() {
   const [tabla, setTabla] = useState("");
   const [usuario, setUsuario] = useState("");
+  const [filtros, setFiltros] = useState({ tabla: "", usuario: "" });
   const [pagina, setPagina] = useState(0);
   const [filas, setFilas] = useState<RegistroCambio[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const cargar = () => {
+  useEffect(() => {
+    let vigente = true;
     setLoading(true);
     setError(null);
-    auditoriaApi.cambios({ tabla: tabla || undefined, usuario: usuario || undefined, pagina })
-      .then(setFilas)
-      .catch(e => setError(e instanceof ApiError ? e.message : "No se pudo cargar el historial de cambios."))
-      .finally(() => setLoading(false));
-  };
-
-  useEffect(cargar, [pagina]);
+    auditoriaApi.cambios({
+      tabla: filtros.tabla || undefined,
+      usuario: filtros.usuario || undefined,
+      pagina,
+    })
+      .then(resultado => { if (vigente) setFilas(resultado); })
+      .catch(e => {
+        if (vigente) setError(e instanceof ApiError ? e.message : "No se pudo cargar el historial de cambios.");
+      })
+      .finally(() => { if (vigente) setLoading(false); });
+    return () => { vigente = false; };
+  }, [filtros, pagina]);
 
   return (
     <div>
-      <form onSubmit={e => { e.preventDefault(); setPagina(0); cargar(); }}
+      <form onSubmit={e => {
+        e.preventDefault();
+        setPagina(0);
+        setFiltros({ tabla: tabla.trim(), usuario: usuario.trim() });
+      }}
         className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 mb-4 flex items-end gap-4 flex-wrap">
         <div className="flex flex-col gap-1">
           <label className="text-[10px] font-semibold text-gray-600 uppercase tracking-widest">Tabla</label>
@@ -248,7 +259,7 @@ export function AuditoriaView() {
   return (
     <div>
       <TopBar title="Auditoría" subtitle="Historial de cambios, eventos de seguridad y trazabilidad por fila" />
-      <div className="p-6">
+      <div className="p-4 sm:p-6">
         <div className="flex items-center bg-gray-100 rounded-lg p-0.5 gap-0.5 w-fit mb-4" role="tablist" aria-label="Sección de auditoría">
           {([
             ["cambios", "Historial de cambios"],

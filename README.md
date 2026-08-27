@@ -2,7 +2,12 @@
 
 Implementación de la propuesta profesional (Triviño & Cifuentes, 2025) para la Unidad Educativa Particular Giovanni Bellini.
 
-**Stack:** Java 17 + Spring Boot 3.3 · React 18 + Vite + Tailwind (shadcn/ui) · PostgreSQL 15
+**Stack:** Java 17 + Spring Boot 3.5.16 · React 18 + Vite + Tailwind (shadcn/ui) · PostgreSQL 17
+
+La documentación auditada y consolidada está en [`docs/`](docs/): informe de seguridad,
+manual de usuario, manual técnico, guía de aprendizaje, referencia del código, instalación y
+checklist de desarrollo. Con Chromium instalado, `node docs/generar-documentacion.mjs` y
+`node docs/generar-manual-usuario.mjs` regeneran cada HTML y su PDF A4 sin cabeceras locales.
 
 La implementación y validación del Prompt Maestro — Parte 1 (calendario unificado, mensajes
 institucionales, gestión de asignaciones y navegación protegida) está documentada en
@@ -22,50 +27,55 @@ sagab/
 
 ## Arranque completo con Docker
 
-Con Docker y Docker Compose instalados, una copia nueva del repositorio se levanta con un solo
-comando:
+Con Docker y Docker Compose instalados, primero se crean secretos locales fuera de Git y luego se
+levanta la instalación:
 
 ```bash
-docker compose up --build
+cp .env.example .env
+# Edite .env y genere valores con: openssl rand -base64 48
+docker compose --env-file .env up --build -d
 ```
 
-La aplicación queda disponible en <http://localhost:8088>. En el primer arranque se crea un
-volumen PostgreSQL y se aplican automáticamente los 26 scripts estructurales. Los siguientes
-arranques reutilizan esa base. Este modo usa credenciales locales de demostración: no debe
-publicarse como entorno de producción sin rotarlas.
+La aplicación queda disponible en <http://localhost:8088>. En el primer arranque se crea el
+legado verificado v36; una tarea separada aprovisiona roles mínimos y Flyway aplica V37–V42 antes
+de permitir que arranque la API. En volúmenes existentes, el preflight se niega a migrar una base
+parcial o desconocida. PostgreSQL no publica puerto y las superficies HTTP quedan solo en loopback
+(`8088` web y `8080` API). No publique datos o cuentas de demostración.
+
+V37 desactiva las credenciales administrativas históricas conocidas. Para crear la primera cuenta
+local propia use `deploy/database/bootstrap-admin-local.sh` con nombre, usuario y correo reales;
+el flujo entrega un token de activación de un solo uso. Consulte
+[`docs/como-ejecutar-sagab.md`](docs/como-ejecutar-sagab.md) para los pasos exactos.
 
 Para apagar los servicios sin borrar la base:
 
 ```bash
-docker compose down
+docker compose --env-file .env down
 ```
 
 ---
 
-## 1. Base de datos (PostgreSQL 15+)
+## 1. Base de datos (PostgreSQL 17)
 
 ```bash
 bash database/setup_db.sh
 ```
 
-El inicializador ejecuta los 26 scripts estructurales en su orden real de dependencias. Los datos
-de demostración y las cuentas nominales se mantienen fuera de la ejecución automática. No vuelvas
-a ejecutar el inicializador completo sobre una base existente. Si esa base ya llega hasta la
-migración 31, aplica únicamente el catálogo nuevo y vuelve a sembrar los rubros del período activo:
-
-```bash
-psql -X -h localhost -U postgres -d sagab -v ON_ERROR_STOP=1 -f database/32_catalogo_academico_2025_2026.sql
-psql -X -h localhost -U postgres -d sagab -v ON_ERROR_STOP=1 -f database/18_rubros_motivos_pago.sql
-```
+`database/setup_db.sh` construye únicamente el legado v36 en una base vacía. No es una ruta de
+actualización ni deja por sí solo una instalación comercial utilizable: el backend no debe
+arrancar hasta provisionar roles, baselinar explícitamente y aplicar Flyway V37–V42. No vuelva a
+ejecutar el inicializador completo sobre una base existente ni aplique scripts sueltos por número.
+Para operación manual siga [el runbook de base de datos](docs/runbook-base-datos-produccion.md);
+para servidor use [el despliegue comercial](deploy/production/README.md).
 
 ### Diseño de seguridad en la BD (defensa en profundidad)
 
 | Capa | Mecanismo |
 |---|---|
-| Roles de conexión | `sagab_app` (CRUD negocio), `sagab_auditor` (solo lectura de auditoría), `sagab_readonly` (BI/reportes). Sin DDL para ninguno. |
+| Roles de conexión | `sagab_owner` es NOLOGIN; Flyway usa temporalmente `sagab_migrator`; `sagab_app` no tiene DDL. `sagab_auditor`, `sagab_readonly` y `sagab_backup` son grupos NOLOGIN; reportería empieza sin acceso directo a PII. |
 | RBAC de aplicación | Tablas `rol`, `permiso`, `rol_permiso`, `usuario_rol` con la matriz de la sección 17 del proyecto **+ rol AUDITOR**. |
-| Auditoría inmutable | Esquema `auditoria` con triggers `AFTER INSERT/UPDATE/DELETE` sobre las 8 tablas sensibles. Guarda `datos_antes`/`datos_despues` en JSONB, columnas modificadas, usuario de la app e IP. Triggers `BEFORE UPDATE/DELETE` bloquean cualquier alteración de la bitácora. |
-| Particionamiento | `auditoria.registro_cambio` particionada por mes (crear particiones nuevas mensualmente o instalar `pg_partman`). |
+| Auditoría inmutable | Triggers `AFTER INSERT/UPDATE/DELETE`, JSON con allowlist por tabla, actor real de sesión y bloqueo de cambios. Hashes, cédulas, salud, contacto y otras PII no aprobadas quedan fuera de nuevos JSON. |
+| Particionamiento | `auditoria.registro_cambio` se mantiene para el mes actual y los tres siguientes; la tarea alerta y rescata filas de la partición `DEFAULT`. |
 | Índices | PK/UNIQUE + índices compuestos y **parciales** (p. ej. solo `promedio < 7`, solo obligaciones `PENDIENTE/VENCIDO`) y GIN `pg_trgm` para búsqueda instantánea de estudiantes. |
 | Integridad | CHECKs de rango 1–10 en notas, `promedio` como **columna generada** (tarea 20 % + clase 20 % + examen 60 %), UNIQUE por (estudiante, asignación, parcial) y por (estudiante, fecha) en asistencia. |
 
@@ -82,15 +92,16 @@ Los triggers leen ese valor con `current_setting`, de modo que la bitácora regi
 ```bash
 cd backend
 export SAGAB_DB_PASSWORD='...'          # contraseña de sagab_app
-export SAGAB_JWT_SECRET='<32+ bytes aleatorios>'   # openssl rand -base64 48
+export SAGAB_JWT_SECRET='<48+ caracteres aleatorios>'   # openssl rand -base64 48
 mvn spring-boot:run                      # http://localhost:8080
 ```
 
 ### Seguridad implementada (RNF-03, LOPDP)
 
-- **JWT HS256** con expiración de 30 min; roles embebidos en el token.
+- **JWT HS256 mínimo** de 15 min por defecto (`sub`, `auth_version`, emisor, audiencia, `jti` y tiempos); roles y estado se cargan de PostgreSQL en cada petición autenticada.
 - **BCrypt fuerza 12** para contraseñas; el hash jamás sale en DTOs ni queda en la auditoría (el trigger lo elimina del JSONB).
 - **Bloqueo por fuerza bruta:** 5 intentos fallidos → cuenta bloqueada 15 min; todo intento queda en `auditoria.evento_seguridad`.
+- **Activación y recuperación de un uso:** tokens aleatorios de 256 bits, solo SHA-256 en base, vencimiento y respuesta pública uniforme.
 - **Mensajes de error genéricos** (no se revela si un email existe) y sin stacktraces al cliente.
 - **CORS** restringido al origen del frontend; cabeceras HSTS y X-Frame-Options DENY.
 - **Autorización en dos niveles:** rutas (`SecurityFilterChain`) + métodos (`@PreAuthorize`).
@@ -152,12 +163,28 @@ La capa `src/api/` conecta la SPA con el backend:
 `App.tsx` ya usa autenticación real, reconstruye una sesión válida al recargar, aplica permisos
 por rol y carga las vistas principales de forma diferida.
 
+Antes de publicar un cambio del frontend ejecute la misma puerta que usa CI:
+
+```bash
+cd frontend
+npm run type-check
+npm run lint
+npm run test:super-admin
+npm run build
+npm audit --audit-level=high
+```
+
 ---
 
-## 4. Despliegue en producción (servidor local institucional)
+## 4. Despliegue comercial
 
-1. HTTPS obligatorio: certificado TLS (Let's Encrypt o interno) en un reverse proxy Nginx delante de Tomcat.
-2. Cambiar todas las credenciales marcadas `CAMBIAR_EN_PRODUCCION` y definir secretos por variables de entorno.
-3. Respaldo diario: `pg_dump -Fc sagab` vía cron hacia servidor secundario (recomendación del proyecto).
-4. Crear partición mensual de auditoría (cron o `pg_partman`).
-5. Restringir `pg_hba.conf` a la red institucional y desactivar acceso remoto al superusuario.
+La ruta soportada está en [`deploy/production/README.md`](deploy/production/README.md): imágenes
+inmutables por digest, secretos en archivos `0600`, Flyway one-shot, onboarding sin catálogo
+institucional embebido, cuenta administradora de activación única, contenedores sin root,
+healthchecks, redes aisladas, backup/restore y Cloudflare Tunnel administrado. Cada institución
+requiere stack, base, bucket, dominio y secretos independientes; el esquema no está aprobado para
+un SaaS multitenant compartido.
+
+No publique la instalación hasta completar dominio/HTTPS, SMTP real, storage privado versionado,
+PITR, monitoreo, prueba de carga, política LOPDP/retención y canal privado de seguridad. Un Quick
+Tunnel es exclusivamente para demostración sin datos reales.

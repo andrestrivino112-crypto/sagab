@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { AlertCircle, BookOpen, CheckCircle2, Loader2, Pencil, Search, Trash2, UserPlus, Users, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { AlertCircle, BookOpen, CheckCircle2, ChevronDown, Layers3, Loader2, Pencil, Search, Trash2, UserPlus, Users, X } from "lucide-react";
 import { ApiError } from "../../api/client";
 import {
   asignaciones as asignacionesApi, personal as personalApi, type AsignacionCatalogos,
@@ -12,14 +12,22 @@ import { TopBar } from "../components/TopBar";
 import { useToast } from "../components/Toast";
 
 const ROLES: { v: RolPersonal; l: string }[] = [
+  { v: "ADMIN", l: "Secretaría" },
   { v: "DOCENTE", l: "Docente" },
-  { v: "DECE", l: "Consejería DECE" },
-  { v: "AUDITOR", l: "Auditor" },
 ];
 
-const ROL_BADGE: Record<string, BadgeVariant> = { DOCENTE: "info", DECE: "warning", AUDITOR: "success" };
+const ROL_BADGE: Record<string, BadgeVariant> = { ADMIN: "success", DOCENTE: "info" };
+const ROL_LABEL: Record<string, string> = { ADMIN: "Secretaría", DOCENTE: "Docente" };
 
 const VACIO = { nombres: "", apellidos: "", cedula: "", email: "", telefono: "", rol: "DOCENTE" as RolPersonal, tituloDocente: "" };
+
+const mensajeError = (valor: unknown, respaldo: string) =>
+  valor instanceof ApiError ? valor.message : respaldo;
+
+const DOCENTES_POR_PAGINA = 6;
+
+const iniciales = (nombre: string) => nombre.trim().split(/\s+/).slice(0, 2)
+  .map(parte => parte.charAt(0).toUpperCase()).join("") || "D";
 
 export function PersonalView() {
   const toast = useToast();
@@ -32,16 +40,16 @@ export function PersonalView() {
   const [errorApi, setErrorApi] = useState<string | null>(null);
   const [catalogRevision, setCatalogRevision] = useState(0);
 
-  const cargar = () => {
+  const cargar = useCallback(() => {
     setLoading(true);
     setErrorApi(null);
     personalApi.listar()
       .then(setLista)
       .catch(e => setErrorApi(e instanceof ApiError ? e.message : "No se pudo cargar el personal registrado."))
       .finally(() => setLoading(false));
-  };
+  }, []);
 
-  useEffect(cargar, []);
+  useEffect(() => { cargar(); }, [cargar]);
 
   const set = <K extends keyof typeof VACIO>(campo: K, valor: (typeof VACIO)[K]) =>
     setForm(p => ({ ...p, [campo]: valor }));
@@ -74,13 +82,13 @@ export function PersonalView() {
 
   return (
     <div>
-      <TopBar title="Personal" subtitle="Administrar cuentas docentes y sus asignaciones académicas" />
-      <div className="p-6 grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <TopBar title="Personal" subtitle="Administrar cuentas de Secretaría, docentes y sus asignaciones académicas" />
+      <div className="grid grid-cols-1 gap-4 p-4 sm:p-6 lg:grid-cols-2">
         <div>
           <form onSubmit={crear} className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 space-y-3">
             <p className="text-xs font-semibold text-gray-600 uppercase tracking-widest">Nueva cuenta</p>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label htmlFor="p-nombres" className="block text-[10px] font-semibold text-gray-600 uppercase tracking-widest mb-1">Nombres</label>
                 <input id="p-nombres" value={form.nombres} onChange={e => set("nombres", e.target.value)} required minLength={3} maxLength={80}
@@ -95,7 +103,7 @@ export function PersonalView() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label htmlFor="p-cedula" className="block text-[10px] font-semibold text-gray-600 uppercase tracking-widest mb-1">Cédula</label>
                 <input id="p-cedula" value={form.cedula} onChange={e => set("cedula", e.target.value.replace(/\D/g, "").slice(0, 10))}
@@ -113,7 +121,7 @@ export function PersonalView() {
             <div>
               <label htmlFor="p-email" className="block text-[10px] font-semibold text-gray-600 uppercase tracking-widest mb-1">Correo institucional</label>
               <input id="p-email" type="email" value={form.email} onChange={e => set("email", e.target.value)} required maxLength={120}
-                placeholder="nombre@bellini.edu.ec"
+                placeholder="nombre@institucion.edu.ec"
                 className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6]" />
             </div>
 
@@ -144,9 +152,11 @@ export function PersonalView() {
             <div role="status" className="mt-4 flex items-start gap-2 rounded-lg border border-green-200 bg-green-50 px-3 py-3 text-sm text-[#2E7D32]">
               <CheckCircle2 size={16} className="mt-0.5 flex-shrink-0" aria-hidden="true" />
               <div>
-                <p className="font-semibold mb-1">Cuenta creada — {creado.nombreCompleto} ({creado.rol})</p>
+                <p className="font-semibold mb-1">Cuenta creada — {creado.nombreCompleto} ({ROL_LABEL[creado.rol] ?? creado.rol})</p>
                 <p>Usuario: <strong>{creado.username}</strong></p>
-                <p className="text-xs text-[#2E7D32]/80 mt-1">La contraseña inicial corresponde a la cédula registrada y deberá cambiarse al ingresar por primera vez.</p>
+                <p className="text-xs text-[#2E7D32]/80 mt-1">
+                  La cuenta quedó pendiente de activación. Se generó un enlace seguro de un solo uso y se está enviando a {creado.email}.
+                </p>
               </div>
             </div>
           )}
@@ -161,7 +171,7 @@ export function PersonalView() {
           )}
           {loading && <div className="px-4 pb-4 text-sm text-gray-600"><Loader2 size={16} className="animate-spin inline-block mr-2" aria-hidden="true" />Cargando…</div>}
           {!loading && lista.length === 0 && !errorApi && (
-            <div className="px-4 pb-4"><EmptyState icon={Users} title="Todavía no hay cuentas de docentes, DECE o auditoría." /></div>
+            <div className="px-4 pb-4"><EmptyState icon={Users} title="Todavía no hay cuentas de Secretaría o docentes." /></div>
           )}
           {!loading && lista.length > 0 && (
             <ul className="divide-y divide-gray-100">
@@ -172,7 +182,7 @@ export function PersonalView() {
                     <p className="text-[11px] text-gray-500 truncate">{p.username} · {p.email}</p>
                   </div>
                   <div className="flex items-center gap-2 flex-shrink-0">
-                    <Badge v={ROL_BADGE[p.rol] ?? "info"}>{p.rol}</Badge>
+                    <Badge v={ROL_BADGE[p.rol] ?? "info"}>{ROL_LABEL[p.rol] ?? p.rol}</Badge>
                     {p.estado !== "ACTIVO" && <Badge v="error">{p.estado}</Badge>}
                   </div>
                 </li>
@@ -181,7 +191,7 @@ export function PersonalView() {
           )}
         </div>
       </div>
-      <div className="px-6 pb-8"><AsignacionesPanel catalogRevision={catalogRevision} /></div>
+      <div className="px-4 pb-8 sm:px-6"><AsignacionesPanel catalogRevision={catalogRevision} /></div>
     </div>
   );
 }
@@ -203,14 +213,13 @@ function AsignacionesPanel({ catalogRevision }: { catalogRevision: number }) {
   const [query, setQuery] = useState("");
   const [filtroDocente, setFiltroDocente] = useState("");
   const [filtroPeriodo, setFiltroPeriodo] = useState("");
+  const [paginaDocentes, setPaginaDocentes] = useState(0);
+  const [docentesAbiertos, setDocentesAbiertos] = useState<Set<number>>(() => new Set());
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const mensajeError = (valor: unknown, respaldo: string) =>
-    valor instanceof ApiError ? valor.message : respaldo;
-
-  const cargar = async () => {
+  const cargar = useCallback(async () => {
     setLoading(true); setError(null);
     const [catalogosResult, asignacionesResult] = await Promise.allSettled([
       asignacionesApi.catalogos(), asignacionesApi.mias(),
@@ -241,8 +250,8 @@ function AsignacionesPanel({ catalogRevision }: { catalogRevision: number }) {
     }
     setError(errores.length > 0 ? errores.join(" · ") : null);
     setLoading(false);
-  };
-  useEffect(() => { void cargar(); }, [catalogRevision]);
+  }, []);
+  useEffect(() => { void cargar(); }, [cargar, catalogRevision]);
 
   const periodo = catalogos?.periodos.find(p => p.idPeriodo === form.idPeriodo);
   const paralelos = catalogos?.paralelos.filter(p => !periodo || p.anioLectivo === periodo.anioLectivo) ?? [];
@@ -261,11 +270,48 @@ function AsignacionesPanel({ catalogRevision }: { catalogRevision: number }) {
     && paralelos.some(p => p.idParalelo === form.idParalelo)
     && form.idsMaterias.length > 0
     && form.idsMaterias.every(id => catalogos.materias.some(m => m.idMateria === id));
-  const filtered = lista.filter(a => {
+  const filtered = useMemo(() => lista.filter(a => {
     const text = `${a.docente} ${a.materia} ${a.paralelo} ${a.periodo}`.toLowerCase();
-    return text.includes(query.toLowerCase())
+    return text.includes(query.trim().toLowerCase())
       && (!filtroDocente || a.idDocente === Number(filtroDocente))
       && (!filtroPeriodo || a.idPeriodo === Number(filtroPeriodo));
+  }), [filtroDocente, filtroPeriodo, lista, query]);
+  const gruposDocentes = useMemo(() => {
+    const grupos = new Map<number, {
+      idDocente: number;
+      docente: string;
+      asignaciones: AsignacionOpcion[];
+      idsMateria: Set<number>;
+    }>();
+    for (const asignacion of filtered) {
+      const grupo = grupos.get(asignacion.idDocente) ?? {
+        idDocente: asignacion.idDocente,
+        docente: asignacion.docente,
+        asignaciones: [],
+        idsMateria: new Set<number>(),
+      };
+      grupo.asignaciones.push(asignacion);
+      grupo.idsMateria.add(asignacion.idMateria);
+      grupos.set(asignacion.idDocente, grupo);
+    }
+    return [...grupos.values()]
+      .map(grupo => ({ ...grupo, materiasUnicas: grupo.idsMateria.size }))
+      .sort((a, b) => a.docente.localeCompare(b.docente, "es"));
+  }, [filtered]);
+  const totalPaginasDocentes = Math.max(1, Math.ceil(gruposDocentes.length / DOCENTES_POR_PAGINA));
+  const paginaDocentesSegura = Math.min(paginaDocentes, totalPaginasDocentes - 1);
+  const gruposVisibles = gruposDocentes.slice(
+    paginaDocentesSegura * DOCENTES_POR_PAGINA,
+    (paginaDocentesSegura + 1) * DOCENTES_POR_PAGINA,
+  );
+
+  useEffect(() => { setPaginaDocentes(0); }, [filtroDocente, filtroPeriodo, query]);
+
+  const toggleDocente = (idDocente: number) => setDocentesAbiertos(actuales => {
+    const siguientes = new Set(actuales);
+    if (siguientes.has(idDocente)) siguientes.delete(idDocente);
+    else siguientes.add(idDocente);
+    return siguientes;
   });
 
   const reset = () => {
@@ -366,8 +412,70 @@ function AsignacionesPanel({ catalogRevision }: { catalogRevision: number }) {
 
       <div className="min-w-0 p-5">
         <div className="grid gap-2 sm:grid-cols-[1fr,auto,auto]"><label className="relative"><span className="sr-only">Buscar asignación</span><Search size={15} className="absolute left-3 top-2.5 text-gray-400" /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Buscar docente, materia o curso" className="w-full rounded-lg border border-gray-300 py-2 pl-9 pr-3 text-sm" /></label><select aria-label="Filtrar por docente" value={filtroDocente} onChange={e => setFiltroDocente(e.target.value)} className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm"><option value="">Todos los docentes</option>{catalogos.docentes.map(d => <option key={d.idDocente} value={d.idDocente}>{d.nombre}</option>)}</select><select aria-label="Filtrar por período" value={filtroPeriodo} onChange={e => setFiltroPeriodo(e.target.value)} className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm"><option value="">Todos los períodos</option>{catalogos.periodos.map(p => <option key={p.idPeriodo} value={p.idPeriodo}>{etiquetaPeriodo(p)}</option>)}</select></div>
-        <p className="my-3 text-xs text-gray-500">{filtered.length} de {lista.length} asignaciones</p>
-        {filtered.length === 0 ? <EmptyState icon={BookOpen} title="No hay asignaciones para los filtros seleccionados." /> : <div className="overflow-x-auto rounded-xl border border-gray-200"><table className="w-full min-w-[680px] text-left text-sm"><thead className="bg-gray-50 text-[11px] uppercase tracking-wide text-gray-500"><tr><th className="px-3 py-2">Docente</th><th className="px-3 py-2">Materia</th><th className="px-3 py-2">Curso / paralelo</th><th className="px-3 py-2">Período</th><th className="px-3 py-2 text-right">Acciones</th></tr></thead><tbody className="divide-y divide-gray-100">{filtered.map(a => <tr key={a.idAsignacion} className="hover:bg-gray-50"><td className="px-3 py-3 font-medium text-gray-800">{a.docente}</td><td className="px-3 py-3">{a.materia}</td><td className="px-3 py-3">{a.paralelo}</td><td className="px-3 py-3"><span className={a.periodoActivo ? "font-medium text-[#2E7D32]" : "text-gray-500"}>{a.periodo}</span></td><td className="px-3 py-3"><div className="flex justify-end gap-1"><button type="button" onClick={() => editar(a)} aria-label={`Editar ${a.materia}`} className="rounded-lg p-2 text-[#2E75B6] hover:bg-[#EAF2FB]"><Pencil size={15} /></button><button type="button" onClick={() => void eliminar(a)} aria-label={`Eliminar ${a.materia}`} className="rounded-lg p-2 text-[#C62828] hover:bg-red-50"><Trash2 size={15} /></button></div></td></tr>)}</tbody></table></div>}
+        <div className="my-3 flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
+          <span>{gruposDocentes.length} docente{gruposDocentes.length === 1 ? "" : "s"} · {filtered.length} de {lista.length} asignaciones</span>
+          <span className="rounded-full bg-[#EAF2FB] px-2.5 py-1 font-semibold text-[#1F4E79]">Conteo automático por materia</span>
+        </div>
+        {filtered.length === 0 ? <EmptyState icon={BookOpen} title="No hay asignaciones para los filtros seleccionados." /> : (
+          <div className="space-y-2">
+            {gruposVisibles.map(grupo => {
+              const abierto = docentesAbiertos.has(grupo.idDocente);
+              return (
+                <article key={grupo.idDocente} className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition hover:border-sky-200 hover:shadow-md">
+                  <button
+                    type="button"
+                    onClick={() => toggleDocente(grupo.idDocente)}
+                    aria-expanded={abierto}
+                    className="flex w-full items-center gap-3 px-3 py-3 text-left sm:px-4"
+                  >
+                    <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#1F4E79] to-[#2E75B6] text-xs font-bold text-white shadow-sm">
+                      {iniciales(grupo.docente)}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-semibold text-slate-900">{grupo.docente}</span>
+                      <span className="mt-0.5 block text-[11px] text-slate-500">
+                        {grupo.asignaciones.length} clase{grupo.asignaciones.length === 1 ? " asignada" : "s asignadas"}
+                      </span>
+                    </span>
+                    <span className="flex flex-shrink-0 items-center gap-1.5 rounded-full border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-bold text-[#1F4E79]">
+                      <Layers3 size={13} aria-hidden="true" />
+                      {grupo.materiasUnicas} materia{grupo.materiasUnicas === 1 ? "" : "s"}
+                    </span>
+                    <ChevronDown size={17} aria-hidden="true" className={`flex-shrink-0 text-slate-400 transition-transform ${abierto ? "rotate-180" : ""}`} />
+                  </button>
+                  {abierto && (
+                    <div className="max-h-[28rem] overflow-y-auto border-t border-slate-100 bg-slate-50/70 p-2 sm:p-3">
+                      <ul className="space-y-2">
+                        {grupo.asignaciones.map(a => (
+                          <li key={a.idAsignacion} className="grid gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm sm:grid-cols-[minmax(0,1fr),minmax(0,1fr),auto] sm:items-center">
+                            <div className="min-w-0">
+                              <p className="truncate font-semibold text-slate-800">{a.materia}</p>
+                              <p className="truncate text-xs text-slate-500">{a.paralelo}</p>
+                            </div>
+                            <span className={`w-fit rounded-full px-2 py-1 text-[11px] font-semibold ${a.periodoActivo ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>{a.periodo}</span>
+                            <div className="flex justify-end gap-1">
+                              <button type="button" onClick={() => editar(a)} aria-label={`Editar ${a.materia}`} className="rounded-lg p-2 text-[#2E75B6] hover:bg-[#EAF2FB]"><Pencil size={15} /></button>
+                              <button type="button" onClick={() => void eliminar(a)} aria-label={`Eliminar ${a.materia}`} className="rounded-lg p-2 text-[#C62828] hover:bg-red-50"><Trash2 size={15} /></button>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+            {totalPaginasDocentes > 1 && (
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                <p className="text-xs text-slate-500">Página {paginaDocentesSegura + 1} de {totalPaginasDocentes}</p>
+                <div className="flex gap-2">
+                  <Btn type="button" variant="secondary" size="sm" disabled={paginaDocentesSegura === 0} onClick={() => setPaginaDocentes(paginaDocentesSegura - 1)}>Anterior</Btn>
+                  <Btn type="button" variant="secondary" size="sm" disabled={paginaDocentesSegura >= totalPaginasDocentes - 1} onClick={() => setPaginaDocentes(paginaDocentesSegura + 1)}>Siguiente</Btn>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>}
   </section>;

@@ -1,0 +1,413 @@
+name: sagab-production
+
+x-logging: &sagab-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+    compress: "true"
+
+services:
+  database:
+    image: postgres:17.11-alpine3.24
+    pull_policy: always
+    restart: unless-stopped
+    init: true
+    read_only: true
+    stop_grace_period: 60s
+    environment:
+      POSTGRES_DB: sagab
+      POSTGRES_USER: postgres
+      # Un alta comercial parte sin catálogos/valores históricos de Bellini.
+      SAGAB_INCLUDE_LEGACY_CATALOG: "false"
+    entrypoint: ["/bin/sh", "/opt/sagab/container-entrypoint.sh", "database"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d sagab"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    secrets:
+      - sagab_postgres_password
+      - sagab_db_password
+    volumes:
+      - sagab_postgres:/var/lib/postgresql/data
+      - ./database:/database:ro
+      - ./deploy/docker/init-db.sh:/docker-entrypoint-initdb.d/00-sagab.sh:ro
+      - ./deploy/production/container-entrypoint.sh:/opt/sagab/container-entrypoint.sh:ro
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+      - /var/run/postgresql:size=16m,uid=70,gid=70,mode=3775
+    networks:
+      - database_net
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    cpus: "2.0"
+    mem_limit: 2g
+    mem_reservation: 512m
+    shm_size: 256m
+    logging: *sagab-logging
+
+  migration:
+    image: flyway/flyway:13.3.0-alpine
+    pull_policy: always
+    restart: "no"
+    init: true
+    read_only: true
+    user: "10001:10001"
+    entrypoint: ["/bin/sh", "/opt/sagab/flyway-entrypoint.sh"]
+    command: ["migrate"]
+    environment:
+      FLYWAY_URL: jdbc:postgresql://database:5432/sagab
+      FLYWAY_USER: sagab_migrator
+      FLYWAY_LOCATIONS: filesystem:/flyway/sql
+      FLYWAY_SCHEMAS: sagab,auditoria
+      FLYWAY_DEFAULT_SCHEMA: sagab
+      FLYWAY_TABLE: flyway_schema_history
+      FLYWAY_BASELINE_ON_MIGRATE: "false"
+      FLYWAY_BASELINE_VERSION: "36"
+      FLYWAY_CLEAN_DISABLED: "true"
+      FLYWAY_OUT_OF_ORDER: "false"
+      FLYWAY_VALIDATE_ON_MIGRATE: "true"
+      FLYWAY_VALIDATE_MIGRATION_NAMING: "true"
+      FLYWAY_CONNECT_RETRIES: "10"
+      JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp -Duser.home=/tmp
+    depends_on:
+      role-provision:
+        condition: service_completed_successfully
+    secrets:
+      - sagab_migrator_password
+    volumes:
+      - ./database/migrations:/flyway/sql:ro
+      - ./deploy/production/flyway-entrypoint.sh:/opt/sagab/flyway-entrypoint.sh:ro
+    tmpfs:
+      - /tmp:size=128m,uid=10001,gid=10001,mode=1777
+    networks:
+      - database_net
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    cpus: "1.0"
+    mem_limit: 1g
+    mem_reservation: 256m
+    logging: *sagab-logging
+
+  role-provision:
+    image: postgres:17.11-alpine3.24
+    pull_policy: always
+    restart: "no"
+    init: true
+    read_only: true
+    user: "70:70"
+    entrypoint: ["/bin/sh", "/opt/sagab/role-provision.sh"]
+    depends_on:
+      database:
+        condition: service_healthy
+    secrets:
+      - sagab_postgres_password
+      - sagab_migrator_password
+    volumes:
+      - ./deploy/database/provision-roles.sql:/opt/sagab/provision-roles.sql:ro
+      - ./deploy/production/role-provision.sh:/opt/sagab/role-provision.sh:ro
+    tmpfs:
+      - /tmp:size=32m,uid=70,gid=70,mode=1777
+    networks:
+      - database_net
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    cpus: "0.25"
+    mem_limit: 128m
+    mem_reservation: 32m
+    logging: *sagab-logging
+
+  migration-close:
+    image: postgres:17.11-alpine3.24
+    pull_policy: always
+    restart: "no"
+    init: true
+    read_only: true
+    user: "70:70"
+    entrypoint: ["/bin/sh", "/opt/sagab/migration-close.sh"]
+    depends_on:
+      migration:
+        condition: service_completed_successfully
+    secrets:
+      - sagab_postgres_password
+    volumes:
+      - ./deploy/database/disable-migrator.sql:/opt/sagab/disable-migrator.sql:ro
+      - ./deploy/production/migration-close.sh:/opt/sagab/migration-close.sh:ro
+    tmpfs:
+      - /tmp:size=32m,uid=70,gid=70,mode=1777
+    networks:
+      - database_net
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    cpus: "0.25"
+    mem_limit: 128m
+    mem_reservation: 32m
+    logging: *sagab-logging
+
+  onboarding-check:
+    image: postgres:17.11-alpine3.24
+    pull_policy: always
+    restart: "no"
+    init: true
+    read_only: true
+    user: "70:70"
+    entrypoint: ["/bin/sh", "/opt/sagab/onboarding-check.sh"]
+    environment:
+      PGHOST: database
+      PGPORT: 5432
+      PGDATABASE: sagab
+      PGUSER: postgres
+    depends_on:
+      migration-close:
+        condition: service_completed_successfully
+    secrets:
+      - sagab_postgres_password
+    volumes:
+      - ./deploy/production/onboarding-check.sh:/opt/sagab/onboarding-check.sh:ro
+    tmpfs:
+      - /tmp:size=32m,uid=70,gid=70,mode=1777
+    networks:
+      - database_net
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    cpus: "0.25"
+    mem_limit: 128m
+    mem_reservation: 32m
+    logging: *sagab-logging
+
+  backend:
+    image: ${SAGAB_BACKEND_IMAGE:?Defina SAGAB_BACKEND_IMAGE con una etiqueta de release inmutable}
+    pull_policy: always
+    restart: unless-stopped
+    init: true
+    read_only: true
+    stop_grace_period: 45s
+    entrypoint: ["/bin/sh", "/opt/sagab/container-entrypoint.sh", "backend"]
+    environment:
+      SPRING_PROFILES_ACTIVE: production
+      SERVER_FORWARD_HEADERS_STRATEGY: none
+      SERVER_SHUTDOWN: graceful
+      SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE: 30s
+      MANAGEMENT_SERVER_ADDRESS: 127.0.0.1
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: ${SAGAB_DB_POOL_MAX:-15}
+      SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE: ${SAGAB_DB_POOL_MIN:-3}
+      SPRING_DATASOURCE_HIKARI_CONNECTION_TIMEOUT: ${SAGAB_DB_CONNECTION_TIMEOUT_MS:-10000}
+      SAGAB_DB_HOST: database
+      SAGAB_DB_PORT: 5432
+      SAGAB_DB_NAME: sagab
+      SAGAB_DB_USER: sagab_app
+      SAGAB_CORS: ${SAGAB_CORS:?Defina el origen HTTPS exacto de SAGAB}
+      SAGAB_PUBLIC_URL: ${SAGAB_PUBLIC_URL:?Defina la URL pública HTTPS de SAGAB}
+      SAGAB_INSTITUTION_NAME: ${SAGAB_INSTITUTION_NAME:?Defina el nombre comercial de la institución}
+      SAGAB_INSTITUTION_SHORT: ${SAGAB_INSTITUTION_SHORT:?Defina el nombre corto de la institución}
+      SAGAB_STUDENT_EMAIL_DOMAIN: ${SAGAB_STUDENT_EMAIL_DOMAIN:?Defina el dominio real de correo estudiantil}
+      SAGAB_JWT_ACCESS_MINUTES: ${SAGAB_JWT_ACCESS_MINUTES:-15}
+      SAGAB_INVITATION_DELIVERY: EMAIL
+      SAGAB_INVITATION_ACTIVATION_HOURS: ${SAGAB_INVITATION_ACTIVATION_HOURS:-24}
+      SAGAB_INVITATION_RECOVERY_MINUTES: ${SAGAB_INVITATION_RECOVERY_MINUTES:-30}
+      SAGAB_RATE_LIMIT_WINDOW_SECONDS: ${SAGAB_RATE_LIMIT_WINDOW_SECONDS:-60}
+      SAGAB_RATE_LIMIT_LOGIN_ATTEMPTS: ${SAGAB_RATE_LIMIT_LOGIN_ATTEMPTS:-10}
+      SAGAB_RATE_LIMIT_CREDENTIAL_ATTEMPTS: ${SAGAB_RATE_LIMIT_CREDENTIAL_ATTEMPTS:-20}
+      # Nginx llega al backend únicamente por application_net.
+      SAGAB_TRUSTED_PROXY_CIDRS: 172.30.10.0/24
+      SAGAB_STORAGE_LOCAL_DIR: /app/data/uploads
+      SAGAB_S3_ENDPOINT: ${SAGAB_S3_ENDPOINT:?Defina el endpoint privado S3/R2}
+      SAGAB_S3_REGION: ${SAGAB_S3_REGION:-auto}
+      SAGAB_S3_BUCKET: ${SAGAB_S3_BUCKET:?Defina el bucket privado S3/R2}
+      SAGAB_PUBLIC_API_URL: ${SAGAB_PUBLIC_API_URL:-}
+      SAGAB_UPLOAD_MAX_MB: ${SAGAB_UPLOAD_MAX_MB:-100}
+      SAGAB_UPLOAD_MAX_MB_DEBERES: ${SAGAB_UPLOAD_MAX_MB_DEBERES:-15}
+      SAGAB_UPLOAD_MAX_MB_COMPROBANTE: ${SAGAB_UPLOAD_MAX_MB_COMPROBANTE:-8}
+      SAGAB_UPLOAD_MAX_MB_RECURSOS: ${SAGAB_UPLOAD_MAX_MB_RECURSOS:-100}
+      SAGAB_SMTP_HOST: ${SAGAB_SMTP_HOST:?Defina el servidor SMTP comercial}
+      SAGAB_SMTP_USER: ${SAGAB_SMTP_USER:?Defina la cuenta SMTP comercial}
+      SPRING_MAIL_PORT: ${SAGAB_SMTP_PORT:-587}
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: "true"
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: "true"
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_REQUIRED: "true"
+      JAVA_TOOL_OPTIONS: >-
+        -XX:MaxRAMPercentage=75
+        -XX:InitialRAMPercentage=25
+        -XX:+ExitOnOutOfMemoryError
+        -Djava.io.tmpdir=/tmp
+        -Duser.timezone=America/Guayaquil
+    depends_on:
+      onboarding-check:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          test "$$(curl --silent --output /dev/null --write-out '%{http_code}'
+          --max-time 3 http://127.0.0.1:8080/api/auth/me)" = "401"
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 60s
+    secrets:
+      - sagab_db_password
+      - sagab_jwt_secret
+      - sagab_download_signing_secret
+      - sagab_s3_access_key
+      - sagab_s3_secret_key
+      - sagab_smtp_password
+    volumes:
+      - ./deploy/production/container-entrypoint.sh:/opt/sagab/container-entrypoint.sh:ro
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    expose:
+      - "8080"
+    networks:
+      - application_net
+      - database_net
+      - outbound_net
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    cpus: "1.5"
+    mem_limit: 1536m
+    mem_reservation: 512m
+    logging: *sagab-logging
+
+  frontend:
+    image: ${SAGAB_FRONTEND_IMAGE:?Defina SAGAB_FRONTEND_IMAGE con una etiqueta de release inmutable}
+    pull_policy: always
+    restart: unless-stopped
+    init: true
+    read_only: true
+    stop_grace_period: 20s
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz | grep -qx healthy"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+    ports:
+      - "${SAGAB_BIND_ADDRESS:-127.0.0.1}:${SAGAB_FRONTEND_PORT:-8088}:8080"
+    tmpfs:
+      - /tmp:size=128m,uid=101,gid=101,mode=1777
+    networks:
+      edge_net:
+        ipv4_address: 172.30.20.2
+      application_net:
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    cpus: "0.50"
+    mem_limit: 256m
+    mem_reservation: 64m
+    logging: *sagab-logging
+
+  cloudflared:
+    image: cloudflare/cloudflared:2026.8.2
+    profiles: ["cloudflare"]
+    pull_policy: always
+    restart: unless-stopped
+    init: true
+    read_only: true
+    user: "65532:65532"
+    command:
+      - tunnel
+      - --no-autoupdate
+      - --logformat
+      - json
+      - --metrics
+      - 0.0.0.0:20241
+      - run
+      - --token-file
+      - /run/secrets/cloudflare_tunnel_token
+    depends_on:
+      frontend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "cloudflared", "tunnel", "--metrics", "127.0.0.1:20241", "ready"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    secrets:
+      - cloudflare_tunnel_token
+    tmpfs:
+      - /tmp:size=32m,uid=65532,gid=65532,mode=1777
+    networks:
+      edge_net:
+        ipv4_address: 172.30.20.3
+      tunnel_outbound_net:
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    cpus: "0.50"
+    mem_limit: 256m
+    mem_reservation: 32m
+    logging: *sagab-logging
+
+secrets:
+  sagab_postgres_password:
+    file: ${SAGAB_POSTGRES_PASSWORD_FILE:?Defina SAGAB_POSTGRES_PASSWORD_FILE}
+  sagab_db_password:
+    file: ${SAGAB_DB_PASSWORD_FILE:?Defina SAGAB_DB_PASSWORD_FILE}
+  sagab_migrator_password:
+    file: ${SAGAB_MIGRATOR_PASSWORD_FILE:?Defina SAGAB_MIGRATOR_PASSWORD_FILE}
+  sagab_jwt_secret:
+    file: ${SAGAB_JWT_SECRET_FILE:?Defina SAGAB_JWT_SECRET_FILE}
+  sagab_download_signing_secret:
+    file: ${SAGAB_DOWNLOAD_SIGNING_SECRET_FILE:?Defina SAGAB_DOWNLOAD_SIGNING_SECRET_FILE}
+  sagab_s3_access_key:
+    file: ${SAGAB_S3_ACCESS_KEY_FILE:?Defina SAGAB_S3_ACCESS_KEY_FILE}
+  sagab_s3_secret_key:
+    file: ${SAGAB_S3_SECRET_KEY_FILE:?Defina SAGAB_S3_SECRET_KEY_FILE}
+  sagab_smtp_password:
+    file: ${SAGAB_SMTP_PASSWORD_FILE:?Defina SAGAB_SMTP_PASSWORD_FILE no vacío}
+  cloudflare_tunnel_token:
+    file: ${SAGAB_CLOUDFLARE_TUNNEL_TOKEN_FILE:-/dev/null}
+
+volumes:
+  sagab_postgres:
+
+networks:
+  edge_net:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.20.0/24
+  application_net:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.10.0/24
+  database_net:
+    internal: true
+  outbound_net:
+  tunnel_outbound_net:

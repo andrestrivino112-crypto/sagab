@@ -30,7 +30,7 @@ public class AuditoriaParticionScheduler {
     }
 
     /** El día 1 de cada mes a las 03:00, con 2 meses de antelación (ver función SQL). */
-    @Scheduled(cron = "0 0 3 1 * *")
+    @Scheduled(cron = "0 0 3 1 * *", zone = "America/Guayaquil")
     public void mensual() {
         ejecutar();
     }

@@ -6,6 +6,7 @@ import ec.edu.bellini.sagab.model.EntregaTarea;
 import ec.edu.bellini.sagab.model.Estudiante;
 import ec.edu.bellini.sagab.model.Tarea;
 import ec.edu.bellini.sagab.model.TareaAdjunto;
+import ec.edu.bellini.sagab.model.Usuario;
 import ec.edu.bellini.sagab.repository.AsignacionDocenteRepository;
 import ec.edu.bellini.sagab.repository.EntregaTareaRepository;
 import ec.edu.bellini.sagab.repository.EstudianteRepository;
@@ -48,6 +49,8 @@ public class TareaService {
     private final AsignacionDocenteService asignacionDocenteService;
     private final StorageService storage;
     private final FileValidationService validacion;
+    private final CalificacionService calificacionService;
+    private final NotificacionService notificacionService;
     private final long maxBytesDeber;
 
     public TareaService(TareaRepository tareas, EntregaTareaRepository entregas, TareaAdjuntoRepository adjuntos,
@@ -55,6 +58,7 @@ public class TareaService {
                         UsuarioRepository usuarios, EstudianteService estudianteService,
                         AsignacionDocenteService asignacionDocenteService,
                         StorageService storage, FileValidationService validacion,
+                        CalificacionService calificacionService, NotificacionService notificacionService,
                         @Value("${sagab.uploads.max-mb-deberes}") long maxMbDeber) {
         this.tareas = tareas;
         this.entregas = entregas;
@@ -66,6 +70,8 @@ public class TareaService {
         this.asignacionDocenteService = asignacionDocenteService;
         this.storage = storage;
         this.validacion = validacion;
+        this.calificacionService = calificacionService;
+        this.notificacionService = notificacionService;
         this.maxBytesDeber = maxMbDeber * 1024 * 1024;
     }
 
@@ -114,6 +120,15 @@ public class TareaService {
         validarPublicacion(req.fechaLimite(), req.puntaje());
         Tarea t = tareas.findById(idTarea).orElseThrow(() -> new NoSuchElementException("La tarea no existe"));
         asignacionDocenteService.exigirDueñoDeAsignacion(t.getAsignacion(), auth);
+
+        if (t.getParcial() != req.parcial()) {
+            boolean tieneEntregasIniciadas = entregas.findByTareaId(idTarea).stream()
+                    .anyMatch(e -> e.getEstado() != EntregaTarea.EstadoEntrega.PENDIENTE);
+            if (tieneEntregasIniciadas) {
+                throw new IllegalArgumentException(
+                        "No se puede cambiar el parcial de una tarea que ya tiene entregas");
+            }
+        }
 
         t.setTitulo(req.titulo());
         t.setDescripcion(req.descripcion());
@@ -204,10 +219,15 @@ public class TareaService {
         if (!estudianteService.esPropio(idEstudiante, auth)) {
             throw new AccessDeniedException("No autorizado para entregar en nombre de este estudiante");
         }
-        EntregaTarea e = entregas.findByTareaIdAndEstudianteId(idTarea, idEstudiante)
+        EntregaTarea e = entregas.findByTareaIdAndEstudianteIdForUpdate(idTarea, idEstudiante)
                 .orElseThrow(() -> new NoSuchElementException("No existe una entrega pendiente para ese estudiante en esa tarea"));
+        if (e.getEstado() != EntregaTarea.EstadoEntrega.PENDIENTE
+                || e.getArchivoUrl() != null || e.getFechaEntrega() != null) {
+            throw new IllegalArgumentException(
+                    "El deber ya fue enviado y quedó cerrado; no se puede editar ni reemplazar el archivo");
+        }
         if (OffsetDateTime.now().isAfter(e.getTarea().getFechaLimite())) {
-            throw new IllegalArgumentException("Ya venció la fecha límite de este deber; no se puede subir ni editar la entrega.");
+            throw new IllegalArgumentException("Ya venció la fecha límite de este deber; no se puede enviar la entrega.");
         }
 
         FileValidationService.Resultado r = validacion.validarDeber(file, maxBytesDeber);
@@ -219,29 +239,35 @@ public class TareaService {
         e.setArchivoMimeType(r.mimeType());
         e.setArchivoTamanoBytes((long) r.contenido().length);
         e.setFechaEntrega(OffsetDateTime.now());
-        // Si ya estaba REVISADO y el representante sube un archivo nuevo, la calificación
-        // anterior quedó asociada a un archivo distinto — se limpia para que el docente
-        // vuelva a revisarla, en vez de dejar una nota/observación "huérfana".
-        if (e.getEstado() == EntregaTarea.EstadoEntrega.REVISADO) {
-            e.setNota(null);
-            e.setObservacionDocente(null);
-            e.setRevisadoPor(null);
-            e.setFechaRevision(null);
-        }
         e.setEstado(EntregaTarea.EstadoEntrega.ENTREGADO);
         entregas.save(e);
+        Usuario docente = e.getTarea().getAsignacion().getDocente().getUsuario();
+        if (docente != null) {
+            notificacionService.crearGenerica(docente.getId(), ec.edu.bellini.sagab.model.Notificacion.TipoNotificacion.SISTEMA,
+                    e.getEstudiante().nombreCompleto() + " envió el deber \""
+                            + e.getTarea().getTitulo() + "\" de "
+                            + e.getTarea().getAsignacion().getMateria().getNombre() + ".");
+        }
 
         return toEntregaResponse(e, e.getTarea());
     }
 
     @Transactional
     public TareaDtos.EntregaResponse revisar(Long idEntrega, TareaDtos.RevisarEntregaRequest req, Authentication auth) {
-        EntregaTarea e = entregas.findById(idEntrega)
+        // Serializa revisiones concurrentes: sin el lock dos peticiones podían considerar la
+        // misma entrega como no calificada, sobrescribirse y emitir notificaciones duplicadas.
+        EntregaTarea e = entregas.findByIdForUpdate(idEntrega)
                 .orElseThrow(() -> new NoSuchElementException("La entrega no existe"));
         asignacionDocenteService.exigirDueñoDeAsignacion(e.getTarea().getAsignacion(), auth);
         if (e.getEstado() == EntregaTarea.EstadoEntrega.PENDIENTE) {
             throw new IllegalArgumentException("No se puede revisar una entrega que el estudiante todavía no ha subido");
         }
+        BigDecimal notaAnterior = e.getNota();
+        if (notaAnterior != null && (req.nota() == null || notaAnterior.compareTo(req.nota()) != 0)) {
+            throw new IllegalArgumentException(
+                    "Una nota ya registrada solo puede cambiar mediante una solicitud a Secretaría");
+        }
+        boolean primeraCalificacion = notaAnterior == null && req.nota() != null;
         Long idUsuario = usuarios.findByEmail(auth.getName()).orElseThrow().getId();
         e.setObservacionDocente(req.observacionDocente());
         e.setNota(req.nota());
@@ -249,6 +275,13 @@ public class TareaService {
         e.setRevisadoPor(idUsuario);
         e.setFechaRevision(OffsetDateTime.now());
         entregas.save(e);
+        if (req.nota() != null) {
+            calificacionService.sincronizarDesdeActividades(e, idUsuario);
+            if (primeraCalificacion) {
+                notificacionService.notificarActividadCalificada(e.getEstudiante(),
+                        e.getTarea().getAsignacion().getMateria().getNombre(), e.getTarea().getTitulo(), req.nota());
+            }
+        }
         return toEntregaResponse(e, e.getTarea());
     }
 

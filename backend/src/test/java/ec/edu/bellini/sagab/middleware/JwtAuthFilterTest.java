@@ -5,6 +5,7 @@ import ec.edu.bellini.sagab.model.Usuario;
 import ec.edu.bellini.sagab.repository.UsuarioRepository;
 import ec.edu.bellini.sagab.service.EventoSeguridadService;
 import ec.edu.bellini.sagab.service.JwtService;
+import ec.edu.bellini.sagab.web.ClientIpResolver;
 import io.jsonwebtoken.Claims;
 import jakarta.servlet.FilterChain;
 import org.junit.jupiter.api.AfterEach;
@@ -39,7 +40,7 @@ class JwtAuthFilterTest {
         jwt = mock(JwtService.class);
         usuarios = mock(UsuarioRepository.class);
         eventos = mock(EventoSeguridadService.class);
-        filter = new JwtAuthFilter(jwt, usuarios, eventos);
+        filter = new JwtAuthFilter(jwt, usuarios, eventos, new ClientIpResolver(""));
     }
 
     @AfterEach
@@ -49,7 +50,7 @@ class JwtAuthFilterTest {
 
     @Test
     void autenticaCuentaActivaConVersionVigenteYRolesDeBaseDeDatos() throws Exception {
-        Claims claims = claims(7L, 3, "cuenta@bellini.edu.ec");
+        Claims claims = claims(7L, 3);
         Usuario usuario = usuario(7L, 3, Usuario.EstadoUsuario.ACTIVO, false);
         when(jwt.validar("token-vigente")).thenReturn(claims);
         when(usuarios.findById(7L)).thenReturn(Optional.of(usuario));
@@ -69,7 +70,7 @@ class JwtAuthFilterTest {
 
     @Test
     void rechazaTokenDeCuentaInactiva() throws Exception {
-        Claims claims = claims(7L, 3, "cuenta@bellini.edu.ec");
+        Claims claims = claims(7L, 3);
         Usuario usuario = usuario(7L, 3, Usuario.EstadoUsuario.INACTIVO, false);
         when(jwt.validar("token-inactivo")).thenReturn(claims);
         when(usuarios.findById(7L)).thenReturn(Optional.of(usuario));
@@ -87,7 +88,7 @@ class JwtAuthFilterTest {
 
     @Test
     void rechazaTokenConVersionDistinta() throws Exception {
-        Claims claims = claims(7L, 2, "cuenta@bellini.edu.ec");
+        Claims claims = claims(7L, 2);
         Usuario usuario = usuario(7L, 3, Usuario.EstadoUsuario.ACTIVO, false);
         when(jwt.validar("token-revocado")).thenReturn(claims);
         when(usuarios.findById(7L)).thenReturn(Optional.of(usuario));
@@ -106,8 +107,7 @@ class JwtAuthFilterTest {
     @Test
     void rechazaTokenViejoSinVersionDeSeguridad() throws Exception {
         Claims claims = mock(Claims.class);
-        when(claims.getSubject()).thenReturn("cuenta@bellini.edu.ec");
-        when(claims.get("uid", Number.class)).thenReturn(7L);
+        when(claims.getSubject()).thenReturn("7");
         when(claims.get("av", Number.class)).thenReturn(null);
         when(jwt.validar("token-viejo")).thenReturn(claims);
         var request = request("/api/dashboard/resumen", "token-viejo");
@@ -119,13 +119,13 @@ class JwtAuthFilterTest {
         verify(chain).doFilter(request, response);
         assertNull(SecurityContextHolder.getContext().getAuthentication());
         verify(usuarios, never()).findById(7L);
-        verify(eventos).accesoDenegado("cuenta@bellini.edu.ec", "Token sin versión de seguridad",
+        verify(eventos).accesoDenegado("usuario-id:7", "Token sin identidad o versión de seguridad",
                 "127.0.0.1", null);
     }
 
     @Test
     void cambioObligatorioBloqueaRutasDeNegocioSinContinuarLaCadena() throws Exception {
-        Claims claims = claims(7L, 3, "cuenta@bellini.edu.ec");
+        Claims claims = claims(7L, 3);
         Usuario usuario = usuario(7L, 3, Usuario.EstadoUsuario.ACTIVO, true);
         when(jwt.validar("token-cambio")).thenReturn(claims);
         when(usuarios.findById(7L)).thenReturn(Optional.of(usuario));
@@ -144,7 +144,7 @@ class JwtAuthFilterTest {
 
     @Test
     void cambioObligatorioPermiteLaRutaExistenteDeCambioDeClave() throws Exception {
-        Claims claims = claims(7L, 3, "cuenta@bellini.edu.ec");
+        Claims claims = claims(7L, 3);
         Usuario usuario = usuario(7L, 3, Usuario.EstadoUsuario.ACTIVO, true);
         when(jwt.validar("token-cambio")).thenReturn(claims);
         when(usuarios.findById(7L)).thenReturn(Optional.of(usuario));
@@ -159,10 +159,9 @@ class JwtAuthFilterTest {
         assertEquals(200, response.getStatus());
     }
 
-    private Claims claims(Long id, int version, String subject) {
+    private Claims claims(Long id, int version) {
         Claims claims = mock(Claims.class);
-        when(claims.getSubject()).thenReturn(subject);
-        when(claims.get("uid", Number.class)).thenReturn(id);
+        when(claims.getSubject()).thenReturn(Long.toString(id));
         when(claims.get("av", Number.class)).thenReturn(version);
         return claims;
     }

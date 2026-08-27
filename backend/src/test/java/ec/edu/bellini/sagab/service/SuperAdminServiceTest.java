@@ -10,7 +10,6 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -30,7 +29,6 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class SuperAdminServiceTest {
@@ -38,7 +36,7 @@ class SuperAdminServiceTest {
     private UsuarioRepository usuarios;
     private RolRepository roles;
     private EventoSeguridadService eventos;
-    private BCryptPasswordEncoder encoder;
+    private TokenCredencialService credenciales;
     private SuperAdminService service;
     private Authentication auth;
     private Usuario actor;
@@ -48,8 +46,18 @@ class SuperAdminServiceTest {
         usuarios = mock(UsuarioRepository.class);
         roles = mock(RolRepository.class);
         eventos = mock(EventoSeguridadService.class);
-        encoder = new BCryptPasswordEncoder(4);
-        service = new SuperAdminService(usuarios, roles, encoder, eventos);
+        credenciales = mock(TokenCredencialService.class);
+        when(credenciales.generarHashNoUtilizable()).thenReturn("hash-aleatorio-no-comunicado");
+        when(credenciales.emitirRecuperacion(any(Usuario.class), any(Usuario.class)))
+                .thenReturn(new TokenCredencialService.CredencialEmitida(
+                        ec.edu.bellini.sagab.model.TokenCredencial.Tipo.RECUPERACION,
+                        "token-recuperacion-seguro"));
+        when(credenciales.reenviarActivacion(any(Usuario.class), any(Usuario.class)))
+                .thenReturn(new TokenCredencialService.CredencialEmitida(
+                        ec.edu.bellini.sagab.model.TokenCredencial.Tipo.ACTIVACION,
+                        "token-activacion-seguro"));
+        service = new SuperAdminService(usuarios, roles, credenciales, eventos,
+                "ADMIN_LINK", "https://sagab.example.com");
 
         actor = usuario(1L, "superadmin@bellini.edu.ec");
         actor.setRoles(Set.of(rol("SUPER_ADMIN")));
@@ -61,23 +69,22 @@ class SuperAdminServiceTest {
     }
 
     @Test
-    void restableceConBcryptYRevocaSesionesSinExponerLaClave() {
-        String documentoTemporal = "0".repeat(10);
+    void restableceConEnlaceSinUsarDocumentoYRevocaSesiones() {
         Usuario objetivo = usuario(2L, "cuenta@bellini.edu.ec");
-        objetivo.setCedula(documentoTemporal);
+        objetivo.setCedula(null);
         objetivo.setHashPassword("hash-anterior");
         objetivo.setDebeCambiarClave(false);
         objetivo.setIntentosFallidos((short) 4);
         objetivo.setBloqueadoHasta(OffsetDateTime.now().plusMinutes(10));
         objetivo.setEstado(Usuario.EstadoUsuario.BLOQUEADO);
         objetivo.setAuthVersion(7);
+        objetivo.setRoles(Set.of(rol("DOCENTE")));
         when(usuarios.findByIdForUpdate(2L)).thenReturn(Optional.of(objetivo));
 
         service.restablecerClave(2L, auth, "127.0.0.1", "JUnit");
 
         assertAll(
-                () -> assertFalse(documentoTemporal.equals(objetivo.getHashPassword())),
-                () -> assertTrue(encoder.matches(documentoTemporal, objetivo.getHashPassword())),
+                () -> assertEquals("hash-aleatorio-no-comunicado", objetivo.getHashPassword()),
                 () -> assertTrue(objetivo.isDebeCambiarClave()),
                 () -> assertEquals(0, objetivo.getIntentosFallidos()),
                 () -> assertNull(objetivo.getBloqueadoHasta()),
@@ -85,46 +92,46 @@ class SuperAdminServiceTest {
                 () -> assertEquals(8, objetivo.getAuthVersion()));
         verify(usuarios).revocarRefreshTokens(2L);
         verify(usuarios).saveAndFlush(objetivo);
+        verify(credenciales).emitirRecuperacion(objetivo, actor);
         verify(eventos).cuentaGestionada(actor.getEmail(), "RESTABLECIMIENTO_CLAVE",
                 objetivo.getId(), objetivo.getUsername(), "127.0.0.1", "JUnit");
     }
 
     @Test
-    void rechazaCuentaSinDocumentoValidoAntesDeCifrarOMutar() {
-        Usuario sinDocumento = usuario(2L, "sin-documento@bellini.edu.ec");
-        sinDocumento.setCedula(null);
-        sinDocumento.setHashPassword("hash-anterior");
-        sinDocumento.setAuthVersion(3);
-        when(usuarios.findByIdForUpdate(2L)).thenReturn(Optional.of(sinDocumento));
-
-        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
-                () -> service.restablecerClave(2L, auth, "127.0.0.1", "JUnit"));
-
-        assertTrue(error.getMessage().contains("no tiene una cédula registrada"));
-        assertEquals("hash-anterior", sinDocumento.getHashPassword());
-        assertEquals(3, sinDocumento.getAuthVersion());
-        verify(usuarios, never()).saveAndFlush(any());
-        verify(usuarios, never()).revocarRefreshTokens(any());
-        verifyNoInteractions(eventos);
-    }
-
-    @Test
-    void rechazaDocumentoRegistradoConFormatoInvalido() {
+    void documentoInvalidoTampocoSeConvierteEnClaveTemporal() {
         Usuario objetivo = usuario(2L, "documento-invalido@bellini.edu.ec");
         objetivo.setCedula("formato-invalido");
         objetivo.setHashPassword("hash-anterior");
         objetivo.setAuthVersion(3);
         when(usuarios.findByIdForUpdate(2L)).thenReturn(Optional.of(objetivo));
 
-        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
-                () -> service.restablecerClave(2L, auth, "127.0.0.1", "JUnit"));
+        service.restablecerClave(2L, auth, "127.0.0.1", "JUnit");
 
-        assertTrue(error.getMessage().contains("no es válida"));
-        assertEquals("hash-anterior", objetivo.getHashPassword());
-        assertEquals(3, objetivo.getAuthVersion());
-        verify(usuarios, never()).saveAndFlush(any());
-        verify(usuarios, never()).revocarRefreshTokens(any());
-        verifyNoInteractions(eventos);
+        assertEquals("hash-aleatorio-no-comunicado", objetivo.getHashPassword());
+        assertEquals(4, objetivo.getAuthVersion());
+        verify(credenciales).emitirRecuperacion(objetivo, actor);
+    }
+
+    @Test
+    void reenviaActivacionFallidaSinHabilitarLaCuentaAntesDeConsumirElEnlace() {
+        Usuario objetivo = usuario(2L, "pendiente@bellini.edu.ec");
+        objetivo.setEstado(Usuario.EstadoUsuario.INACTIVO);
+        objetivo.setDebeCambiarClave(true);
+        objetivo.setHashPassword("hash-aleatorio-anterior");
+        objetivo.setAuthVersion(2);
+        objetivo.setRoles(Set.of(rol("DOCENTE")));
+        when(usuarios.findByIdForUpdate(2L)).thenReturn(Optional.of(objetivo));
+        when(credenciales.tieneActivacionPendiente(objetivo)).thenReturn(true);
+
+        var respuesta = service.restablecerClave(2L, auth, "127.0.0.1", "JUnit");
+
+        assertEquals(Usuario.EstadoUsuario.INACTIVO, objetivo.getEstado());
+        assertTrue(objetivo.isDebeCambiarClave());
+        assertEquals("ADMIN_LINK", respuesta.canal());
+        assertEquals("https://sagab.example.com/#/activar-cuenta?token=token-activacion-seguro",
+                respuesta.enlaceCredencial());
+        verify(credenciales).reenviarActivacion(objetivo, actor);
+        verify(credenciales, never()).emitirRecuperacion(objetivo, actor);
     }
 
     @Test
@@ -137,6 +144,25 @@ class SuperAdminServiceTest {
                 eq("127.0.0.1"), eq("JUnit"));
         verify(usuarios, never()).findByIdForUpdate(any());
         verify(usuarios, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void impideRestablecerOtraCuentaSuperAdminYAuditaElIntento() {
+        Usuario objetivo = usuario(2L, "otro-superadmin@bellini.edu.ec");
+        objetivo.setCedula("0123456789");
+        objetivo.setHashPassword("hash-intacto");
+        objetivo.setRoles(Set.of(rol("SUPER_ADMIN")));
+        when(usuarios.findByIdForUpdate(2L)).thenReturn(Optional.of(objetivo));
+
+        assertThrows(AccessDeniedException.class,
+                () -> service.restablecerClave(2L, auth, "127.0.0.1", "JUnit"));
+
+        assertEquals("hash-intacto", objetivo.getHashPassword());
+        verify(eventos).accesoDenegado(eq(actor.getEmail()),
+                eq("Intento de restablecer otra cuenta SUPER_ADMIN; cuentaObjetivo=2"),
+                eq("127.0.0.1"), eq("JUnit"));
+        verify(usuarios, never()).saveAndFlush(any());
+        verify(usuarios, never()).revocarRefreshTokens(any());
     }
 
     @Test
@@ -153,7 +179,7 @@ class SuperAdminServiceTest {
     }
 
     @Test
-    void impideDeshabilitarAlUltimoSuperAdminAuditaYTomaLosLocksEnOrden() {
+    void impideDeshabilitarCualquierOtraCuentaSuperAdminYTomaLosLocksEnOrden() {
         Usuario objetivo = usuario(2L, "otro-superadmin@bellini.edu.ec");
         objetivo.setEstado(Usuario.EstadoUsuario.ACTIVO);
         objetivo.setRoles(Set.of(rol("SUPER_ADMIN")));
@@ -167,19 +193,17 @@ class SuperAdminServiceTest {
             locks.add("usuario");
             return Optional.of(objetivo);
         });
-        when(usuarios.countByRolAndEstado("SUPER_ADMIN", Usuario.EstadoUsuario.ACTIVO))
-                .thenReturn(1L);
-
         assertThrows(AccessDeniedException.class,
                 () -> service.cambiarEstado(2L, "INACTIVO", auth, "127.0.0.1", "JUnit"));
 
         assertEquals(List.of("rol", "usuario"), locks);
         assertEquals(Usuario.EstadoUsuario.ACTIVO, objetivo.getEstado());
         verify(eventos).accesoDenegado(eq(actor.getEmail()),
-                eq("Intento de deshabilitar al último SUPER_ADMIN activo; cuentaObjetivo=2"),
+                eq("Intento de deshabilitar otra cuenta SUPER_ADMIN; cuentaObjetivo=2"),
                 eq("127.0.0.1"), eq("JUnit"));
         verify(usuarios, never()).saveAndFlush(any());
         verify(usuarios, never()).revocarRefreshTokens(any());
+        verify(usuarios, never()).countByRolAndEstado(any(), any());
     }
 
     @Test
@@ -189,7 +213,7 @@ class SuperAdminServiceTest {
         objetivo.setIntentosFallidos((short) 2);
         objetivo.setBloqueadoHasta(OffsetDateTime.now().plusMinutes(5));
         objetivo.setAuthVersion(4);
-        objetivo.setRoles(Set.of(rol("DOCENTE")));
+        objetivo.setRoles(new java.util.HashSet<>(Set.of(rol("DOCENTE"))));
         List<String> locks = new ArrayList<>();
         when(roles.findByCodigoForUpdate("SUPER_ADMIN")).thenAnswer(invocacion -> {
             locks.add("rol");
@@ -234,6 +258,66 @@ class SuperAdminServiceTest {
         verify(usuarios).revocarRefreshTokens(4L);
         verify(eventos).cuentaGestionada(actor.getEmail(), "CUENTA_HABILITADA",
                 objetivo.getId(), objetivo.getUsername(), "127.0.0.1", "JUnit");
+    }
+
+    @Test
+    void eliminaCuentaRevocaAccesoOcultaCredencialesYConservaIdentidadHistorica() {
+        Usuario objetivo = usuario(5L, "docente.eliminar@bellini.edu.ec");
+        objetivo.setUsername("docente.eliminar");
+        objetivo.setCedula("0123456789");
+        objetivo.setTelefono("0999999999");
+        objetivo.setHashPassword("hash-anterior");
+        objetivo.setAuthVersion(2);
+        objetivo.setRoles(new java.util.HashSet<>(Set.of(rol("DOCENTE"))));
+        when(usuarios.findByIdForUpdate(5L)).thenReturn(Optional.of(objetivo));
+
+        service.eliminarCuenta(5L, auth, "127.0.0.1", "JUnit");
+
+        assertAll(
+                () -> assertEquals("Nombre", objetivo.getNombres()),
+                () -> assertEquals("Apellido", objetivo.getApellidos()),
+                () -> assertTrue(objetivo.getEmail().startsWith("cuenta-eliminada-5-")),
+                () -> assertTrue(objetivo.getUsername().startsWith("eliminada-5-")),
+                () -> assertFalse("hash-anterior".equals(objetivo.getHashPassword())),
+                () -> assertNull(objetivo.getCedula()),
+                () -> assertNull(objetivo.getTelefono()),
+                () -> assertEquals(Usuario.EstadoUsuario.INACTIVO, objetivo.getEstado()),
+                () -> assertEquals(3, objetivo.getAuthVersion()),
+                () -> assertTrue(objetivo.getRoles().isEmpty()),
+                () -> assertTrue(objetivo.getEliminadaEn() != null));
+        verify(usuarios).revocarRefreshTokens(5L);
+        verify(usuarios).saveAndFlush(objetivo);
+        verify(eventos).cuentaGestionada(actor.getEmail(), "CUENTA_ELIMINADA",
+                5L, "docente.eliminar", "127.0.0.1", "JUnit");
+    }
+
+    @Test
+    void rechazaEliminarLaPropiaCuentaYAuditaElIntento() {
+        assertThrows(AccessDeniedException.class,
+                () -> service.eliminarCuenta(actor.getId(), auth, "127.0.0.1", "JUnit"));
+
+        verify(eventos).accesoDenegado(eq(actor.getEmail()),
+                eq("Intento de eliminar su propia cuenta; cuentaObjetivo=" + actor.getId()),
+                eq("127.0.0.1"), eq("JUnit"));
+        verify(usuarios, never()).findByIdForUpdate(any());
+        verify(usuarios, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void impideEliminarCualquierOtraCuentaSuperAdmin() {
+        Usuario objetivo = usuario(6L, "otro-superadmin@bellini.edu.ec");
+        objetivo.setRoles(Set.of(rol("SUPER_ADMIN")));
+        when(usuarios.findByIdForUpdate(6L)).thenReturn(Optional.of(objetivo));
+
+        assertThrows(AccessDeniedException.class,
+                () -> service.eliminarCuenta(6L, auth, "127.0.0.1", "JUnit"));
+
+        verify(eventos).accesoDenegado(eq(actor.getEmail()),
+                eq("Intento de eliminar otra cuenta SUPER_ADMIN; cuentaObjetivo=6"),
+                eq("127.0.0.1"), eq("JUnit"));
+        verify(usuarios, never()).saveAndFlush(any());
+        verify(usuarios, never()).revocarRefreshTokens(any());
+        verify(usuarios, never()).countByRolAndEstado(any(), any());
     }
 
     @Test

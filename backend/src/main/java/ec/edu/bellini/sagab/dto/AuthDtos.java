@@ -40,7 +40,8 @@ public class AuthDtos {
 
     public record CambiarClaveRequest(
             @NotBlank @Size(max = 72, message = "La contraseña actual no puede superar 72 caracteres") String claveActual,
-            @NotBlank @Size(min = 8, max = 72, message = "La nueva contraseña debe tener al menos 8 caracteres") String claveNueva) {
+            @NotBlank @Size(min = 8, max = 64,
+                    message = "La nueva contraseña debe tener entre 8 y 64 caracteres") String claveNueva) {
         @Override
         public String toString() {
             return "CambiarClaveRequest[claveActual=***, claveNueva=***]";
@@ -52,5 +53,19 @@ public class AuthDtos {
     public record CambiarClaveResponse(String accessToken) {
         @Override
         public String toString() { return "CambiarClaveResponse[accessToken=***]"; }
+    }
+
+    public record SolicitarRecuperacionRequest(
+            @NotBlank @Size(max = 120) String identificador) {}
+
+    public record CompletarCredencialRequest(
+            @NotBlank @Size(min = 40, max = 200) String token,
+            @NotBlank @Size(min = 8, max = 64,
+                    message = "La nueva contraseña debe tener entre 8 y 64 caracteres")
+            String claveNueva) {
+        @Override
+        public String toString() {
+            return "CompletarCredencialRequest[token=***, claveNueva=***]";
+        }
     }
 }

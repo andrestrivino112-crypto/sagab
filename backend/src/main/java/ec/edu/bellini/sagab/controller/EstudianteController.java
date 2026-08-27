@@ -2,10 +2,16 @@ package ec.edu.bellini.sagab.controller;
 
 import ec.edu.bellini.sagab.dto.EstudianteDtos;
 import ec.edu.bellini.sagab.service.EstudianteService;
+import ec.edu.bellini.sagab.service.MatriculaPdfService;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.CacheControl;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -21,8 +27,12 @@ import java.util.List;
 public class EstudianteController {
 
     private final EstudianteService service;
+    private final MatriculaPdfService matriculaPdfService;
 
-    public EstudianteController(EstudianteService service) { this.service = service; }
+    public EstudianteController(EstudianteService service, MatriculaPdfService matriculaPdfService) {
+        this.service = service;
+        this.matriculaPdfService = matriculaPdfService;
+    }
 
     /** DOCENTE solo ve la nómina de un paralelo donde dicta; ADMIN y DECE (monitoreo de ausentismo) cualquiera. */
     @GetMapping("/paralelo/{idParalelo}")
@@ -46,7 +56,8 @@ public class EstudianteController {
      */
     @GetMapping("/buscar")
     @PreAuthorize("hasAnyRole('ADMIN','SUPER_ADMIN','DOCENTE')")
-    public List<EstudianteDtos.EstudianteConParalelo> buscar(@RequestParam @NotBlank String q) {
+    public List<EstudianteDtos.EstudianteConParalelo> buscar(
+            @RequestParam @NotBlank @Size(max = 120) String q) {
         return service.buscar(q);
     }
 
@@ -54,5 +65,17 @@ public class EstudianteController {
     @PreAuthorize("hasAnyRole('ADMIN','SUPER_ADMIN')")
     public List<EstudianteDtos.EstudianteMatriculado> matriculados() {
         return service.matriculadosPeriodoActivo();
+    }
+
+    @GetMapping("/{idEstudiante}/matricula.pdf")
+    @PreAuthorize("hasAnyRole('ADMIN','SUPER_ADMIN')")
+    public ResponseEntity<byte[]> fichaMatricula(@PathVariable Long idEstudiante) {
+        byte[] pdf = matriculaPdfService.generar(idEstudiante);
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_PDF)
+                .cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        "attachment; filename=\"ficha-matricula-" + idEstudiante + ".pdf\"")
+                .body(pdf);
     }
 }

@@ -20,7 +20,9 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.stream.Collectors;
 import java.net.URI;
 import java.time.OffsetDateTime;
 
@@ -87,10 +89,14 @@ public class RecursoAcademicoService {
             }
         }
 
-        return recursos.findByAsignacionIdOrderByCreadoEnDesc(idAsignacion).stream()
+        List<RecursoAcademico> encontrados = recursos.findByAsignacionIdOrderByCreadoEnDesc(idAsignacion);
+        Map<Long, String> autores = usuarios.findAllById(encontrados.stream()
+                        .map(RecursoAcademico::getCreadoPor).distinct().toList()).stream()
+                .collect(Collectors.toMap(Usuario::getId, Usuario::nombreCompleto));
+        return encontrados.stream()
                 .sorted(Comparator.comparing(RecursoAcademico::getSemana, Comparator.nullsFirst(Comparator.naturalOrder()))
                         .thenComparing(RecursoAcademico::getCreadoEn, Comparator.reverseOrder()))
-                .map(this::toResponse).toList();
+                .map(r -> toResponse(r, autores.getOrDefault(r.getCreadoPor(), "—"))).toList();
     }
 
     /** URL de descarga temporal de un sílabo/formato, con la misma regla de acceso que porAsignacion(). */
@@ -206,6 +212,10 @@ public class RecursoAcademicoService {
 
     private RecursoAcademicoDtos.RecursoResponse toResponse(RecursoAcademico r) {
         String autor = usuarios.findById(r.getCreadoPor()).map(Usuario::nombreCompleto).orElse("—");
+        return toResponse(r, autor);
+    }
+
+    private RecursoAcademicoDtos.RecursoResponse toResponse(RecursoAcademico r, String autor) {
         return new RecursoAcademicoDtos.RecursoResponse(
                 r.getId(), r.getTipo().name(), r.getNombre(), r.getDescripcion(), r.getSemana(),
                 r.getUrlExterna(), r.getArchivoNombreOriginal(), r.getArchivoMimeType(), r.getArchivoTamanoBytes(),

@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Arrays;
 
 @Service
 public class EstudianteService {
@@ -80,23 +81,46 @@ public class EstudianteService {
                 .map(periodo -> estudiantes.matriculadosDelAnio(periodo.getAnioLectivo()).stream()
                         .map(e -> new EstudianteDtos.EstudianteMatriculado(
                                 e.getIdEstudiante(), e.getCodigo(), e.getNombreCompleto(),
-                                e.getCurso(), e.getParalelo(), e.getAnioLectivo()))
+                                e.getCedula(), e.getFechaNacimiento(), e.getGenero(),
+                                e.getCurso(), e.getParalelo(), e.getAnioLectivo(),
+                                e.getTelefono(), e.getTipoSangre(), e.getCondicionMedica(),
+                                e.getInstitucionProcedencia(), e.getContactoEmergencia(),
+                                documentos(e.getDocumentosEntregados()), e.getRepresentanteNombres(),
+                                e.getRepresentanteApellidos(), e.getRepresentanteCedula(),
+                                e.getParentesco(), e.getRepresentanteEmail(),
+                                e.getRepresentanteTelefono(), e.getDireccion(), e.getFechaMatricula()))
                         .toList())
                 .orElseGet(List::of);
     }
 
+    private List<String> documentos(String valor) {
+        if (valor == null || valor.isBlank()) return List.of();
+        return Arrays.stream(valor.split(","))
+                .map(String::trim)
+                .filter(item -> !item.isEmpty())
+                .distinct()
+                .toList();
+    }
+
     /**
      * Verifica si el estudiante dado pertenece al usuario autenticado: es su representante,
-     * o es el propio estudiante viendo sus propios datos. ADMIN y DOCENTE no tienen restricción
-     * (mismo criterio que el resto de la API). Punto único de este chequeo — lo usan
+     * es el propio estudiante, o (para DOCENTE) pertenece a un paralelo en el que realmente
+     * dicta. ADMIN no tiene restricción. Punto único de este chequeo — lo usan
      * Calificaciones, Asistencia, Finanzas y Tareas al exponer datos de "mi hijo"/"mis datos".
      */
     @Transactional(readOnly = true)
     public boolean esPropio(Long idEstudiante, Authentication auth) {
         if (auth.getAuthorities().contains(new SimpleGrantedAuthority("ROLE_ADMIN"))
-                || auth.getAuthorities().contains(new SimpleGrantedAuthority("ROLE_SUPER_ADMIN"))
-                || auth.getAuthorities().contains(new SimpleGrantedAuthority("ROLE_DOCENTE"))) {
+                || auth.getAuthorities().contains(new SimpleGrantedAuthority("ROLE_SUPER_ADMIN"))) {
             return true;
+        }
+        if (auth.getAuthorities().contains(new SimpleGrantedAuthority("ROLE_DOCENTE"))) {
+            return estudiantes.findById(idEstudiante)
+                    .map(Estudiante::getParalelo)
+                    .filter(java.util.Objects::nonNull)
+                    .map(paralelo -> asignacionDocenteService
+                            .esDocenteDelParalelo(paralelo.getId(), auth.getName()))
+                    .orElse(false);
         }
         if (auth.getAuthorities().contains(new SimpleGrantedAuthority("ROLE_ESTUDIANTE"))) {
             return estudianteDe(auth).map(Estudiante::getId).map(idEstudiante::equals).orElse(false);

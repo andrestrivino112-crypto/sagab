@@ -3,8 +3,13 @@ import { AlertCircle, Eye, EyeOff, GraduationCap, Loader2 } from "lucide-react";
 import { login as apiLogin, type Sesion } from "../../api/auth";
 import { ApiError } from "../../api/client";
 import { Btn } from "../components/Btn";
+import { AeroBackdrop } from "../components/AeroBackdrop";
+import { BRANDING } from "../branding";
 
-export function LoginScreen({ onLogin }: { onLogin: (s: Sesion) => void }) {
+export function LoginScreen({ onLogin, onRecuperar }: {
+  onLogin: (s: Sesion) => void;
+  onRecuperar: () => void;
+}) {
   const [usuario, setUsuario] = useState("");
   const [pass, setPass] = useState("");
   const [showPass, setShowPass] = useState(false);
@@ -29,18 +34,20 @@ export function LoginScreen({ onLogin }: { onLogin: (s: Sesion) => void }) {
   };
 
   return (
-    <main className="min-h-screen bg-[#F5F7FA] flex items-center justify-center p-4" style={{ fontFamily:"'Inter', sans-serif" }}>
-      <div className="w-full max-w-md">
+    <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#DFF5FF] p-4" style={{ fontFamily:"'Inter', sans-serif" }}>
+      <AeroBackdrop />
+      <div className="relative z-[1] w-full max-w-md">
         {/* Logo */}
-        <div className="text-center mb-8">
+        <div className="mb-5 text-center sm:mb-8">
           <div className="inline-flex items-center justify-center w-16 h-16 bg-[#1F4E79] rounded-2xl mb-4 shadow-lg">
             <GraduationCap size={32} className="text-white" aria-hidden="true" />
           </div>
           <h1 className="text-[28px] font-bold text-[#1A1A1A] tracking-tight">SAGAB</h1>
-          <p className="text-sm text-gray-500 mt-1">Sistema Avanzado de Gestión Académica Bellini</p>
+          <p className="text-sm text-gray-500 mt-1">Sistema Avanzado de Gestión Académica</p>
+          <p className="mt-0.5 text-xs font-medium text-[#1F4E79]">{BRANDING.institucion}</p>
         </div>
 
-        <form onSubmit={submit} className="bg-white rounded-2xl shadow-sm border border-[rgba(31,78,121,0.12)] p-8">
+        <form onSubmit={submit} className="rounded-2xl border border-white/70 bg-white/90 p-5 shadow-[0_20px_60px_rgba(10,74,126,0.22)] backdrop-blur-sm sm:p-8">
           <h2 className="text-[20px] font-semibold text-[#1A1A1A] mb-6">Iniciar sesión</h2>
 
           {error && (
@@ -82,13 +89,17 @@ export function LoginScreen({ onLogin }: { onLogin: (s: Sesion) => void }) {
             {loading ? <><Loader2 size={16} className="animate-spin" aria-hidden="true" />Ingresando…</> : "Ingresar al sistema"}
           </Btn>
 
-          <p className="text-xs text-center text-gray-500 mt-4">
-            ¿Problemas de acceso? Contacte al administrador del sistema
+          <button type="button" onClick={onRecuperar}
+            className="mt-4 w-full text-center text-sm font-medium text-[#1F4E79] underline-offset-4 hover:underline focus:outline-none focus:ring-2 focus:ring-[#2E75B6]/40">
+            ¿Olvidó su contraseña?
+          </button>
+          <p className="mt-2 text-center text-xs text-gray-500">
+            Si no tiene acceso a su correo, contacte a la institución.
           </p>
         </form>
 
         <p className="text-center text-xs text-gray-500 mt-6">
-          © 2026 Unidad Educativa Bellini · SAGAB v2.1.0
+          © {new Date().getFullYear()} {BRANDING.institucion} · SAGAB v{BRANDING.version}
         </p>
       </div>
     </main>

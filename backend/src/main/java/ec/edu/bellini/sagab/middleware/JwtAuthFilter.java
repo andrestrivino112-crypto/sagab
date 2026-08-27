@@ -5,6 +5,7 @@ import ec.edu.bellini.sagab.model.Usuario;
 import ec.edu.bellini.sagab.repository.UsuarioRepository;
 import ec.edu.bellini.sagab.service.EventoSeguridadService;
 import ec.edu.bellini.sagab.service.JwtService;
+import ec.edu.bellini.sagab.web.ClientIpResolver;
 
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
@@ -33,12 +34,14 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     private final JwtService jwtService;
     private final UsuarioRepository usuarios;
     private final EventoSeguridadService eventos;
+    private final ClientIpResolver clientIpResolver;
 
     public JwtAuthFilter(JwtService jwtService, UsuarioRepository usuarios,
-                         EventoSeguridadService eventos) {
+                         EventoSeguridadService eventos, ClientIpResolver clientIpResolver) {
         this.jwtService = jwtService;
         this.usuarios = usuarios;
         this.eventos = eventos;
+        this.clientIpResolver = clientIpResolver;
     }
 
     @Override
@@ -50,20 +53,20 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                 && SecurityContextHolder.getContext().getAuthentication() == null) {
             try {
                 Claims claims = jwtService.validar(header.substring(7));
-                Number uidClaim = claims.get("uid", Number.class);
                 Number versionClaim = claims.get("av", Number.class);
-                if (uidClaim == null || versionClaim == null) {
-                    registrarRechazo(claims.getSubject(), "Token sin versión de seguridad", req);
+                Long idUsuario = idSujeto(claims.getSubject());
+                if (idUsuario == null || versionClaim == null) {
+                    registrarRechazo(actorToken(idUsuario), "Token sin identidad o versión de seguridad", req);
                     chain.doFilter(req, res);
                     return;
                 }
 
-                Usuario usuario = usuarios.findById(uidClaim.longValue()).orElse(null);
+                Usuario usuario = usuarios.findById(idUsuario).orElse(null);
                 if (usuario == null
                         || usuario.getEstado() != Usuario.EstadoUsuario.ACTIVO
-                        || usuario.getAuthVersion() != versionClaim.intValue()
-                        || !usuario.getEmail().equals(claims.getSubject())) {
-                    registrarRechazo(claims.getSubject(), "Token revocado o cuenta no activa", req);
+                        || usuario.getAuthVersion() != versionClaim.intValue()) {
+                    registrarRechazo(usuario == null ? actorToken(idUsuario) : usuario.getEmail(),
+                            "Token revocado o cuenta no activa", req);
                     chain.doFilter(req, res);
                     return;
                 }
@@ -77,7 +80,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                 if (usuario.isDebeCambiarClave() && !esRutaPermitidaDuranteCambio(req)) {
                     eventos.accesoDenegado(usuario.getEmail(),
                             "Acceso bloqueado por cambio de contraseña pendiente",
-                            req.getRemoteAddr(), req.getHeader("User-Agent"));
+                            clientIpResolver.resolver(req), req.getHeader("User-Agent"));
                     responderCambioPendiente(res);
                     return;
                 }
@@ -92,7 +95,8 @@ public class JwtAuthFilter extends OncePerRequestFilter {
 
     private boolean esRutaPermitidaDuranteCambio(HttpServletRequest req) {
         return "/api/auth/me".equals(req.getRequestURI())
-                || "/api/auth/cambiar-clave".equals(req.getRequestURI());
+                || "/api/auth/cambiar-clave".equals(req.getRequestURI())
+                || "/api/auth/logout".equals(req.getRequestURI());
     }
 
     private void responderCambioPendiente(HttpServletResponse res) throws IOException {
@@ -105,11 +109,24 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     private void registrarRechazo(String actor, String motivo, HttpServletRequest req) {
         try {
             eventos.accesoDenegado(actor == null ? "token-sin-sujeto" : actor, motivo,
-                    req.getRemoteAddr(), req.getHeader("User-Agent"));
+                    clientIpResolver.resolver(req), req.getHeader("User-Agent"));
         } catch (RuntimeException e) {
             // La auditoría nunca debe convertir una denegación segura en acceso permitido ni
             // impedir que Spring responda 401. Se conserva un log sin token ni datos sensibles.
             log.warn("No se pudo registrar el rechazo de un token para {}", req.getRequestURI());
         }
+    }
+
+    private Long idSujeto(String sujeto) {
+        if (sujeto == null || !sujeto.matches("[1-9]\\d{0,18}")) return null;
+        try {
+            return Long.valueOf(sujeto);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private String actorToken(Long idUsuario) {
+        return idUsuario == null ? "token-sin-identidad" : "usuario-id:" + idUsuario;
     }
 }

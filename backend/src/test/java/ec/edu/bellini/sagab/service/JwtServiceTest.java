@@ -1,36 +1,56 @@
 package ec.edu.bellini.sagab.service;
 
-import ec.edu.bellini.sagab.model.Rol;
 import ec.edu.bellini.sagab.model.Usuario;
+import io.jsonwebtoken.JwtException;
 import org.junit.jupiter.api.Test;
 
-import java.util.Set;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class JwtServiceTest {
 
     @Test
-    void tokenFirmadoIncluyeIdVersionYRol() {
+    void tokenMinimoIncluyeIdentidadInternaVersionYClaimsTemporales() {
         JwtService service = new JwtService(
                 "secreto-de-pruebas-con-mas-de-treinta-y-dos-bytes", 15);
-        Rol rol = mock(Rol.class);
-        when(rol.getCodigo()).thenReturn("SUPER_ADMIN");
         Usuario usuario = new Usuario();
         usuario.setId(17L);
         usuario.setEmail("seguridad@bellini.edu.ec");
         usuario.setNombres("Cuenta");
         usuario.setApellidos("Seguridad");
         usuario.setAuthVersion(6);
-        usuario.setRoles(Set.of(rol));
 
         var claims = service.validar(service.generarAccessToken(usuario));
 
-        assertEquals(17, ((Number) claims.get("uid")).intValue());
         assertEquals(6, ((Number) claims.get("av")).intValue());
-        assertEquals("seguridad@bellini.edu.ec", claims.getSubject());
-        assertEquals("SUPER_ADMIN", ((java.util.List<?>) claims.get("roles")).get(0));
+        assertEquals("17", claims.getSubject());
+        assertEquals("sagab-api", claims.getIssuer());
+        assertTrueAudience(claims);
+        assertNotNull(claims.getId());
+        assertNotNull(claims.getIssuedAt());
+        assertNotNull(claims.getNotBefore());
+        assertNotNull(claims.getExpiration());
+        assertFalse(claims.containsKey("uid"));
+        assertFalse(claims.containsKey("email"));
+        assertFalse(claims.containsKey("nombre"));
+        assertFalse(claims.containsKey("roles"));
+    }
+
+    @Test
+    void rechazaEmisorOAudienciaDistintosAunqueLaFirmaCoincida() {
+        String secreto = "secreto-de-pruebas-con-mas-de-treinta-y-dos-bytes";
+        JwtService emisor = new JwtService(secreto, 15, "sagab-api", "sagab-web");
+        JwtService otroContrato = new JwtService(secreto, 15, "otra-api", "otra-web");
+        Usuario usuario = new Usuario();
+        usuario.setId(17L);
+
+        assertThrows(JwtException.class,
+                () -> otroContrato.validar(emisor.generarAccessToken(usuario)));
+    }
+
+    private void assertTrueAudience(io.jsonwebtoken.Claims claims) {
+        org.junit.jupiter.api.Assertions.assertTrue(claims.getAudience().contains("sagab-web"));
     }
 }

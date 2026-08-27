@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AlertCircle, AlertTriangle, CheckCircle, Clock, Info, Loader2, Save } from "lucide-react";
+import { AlertCircle, AlertTriangle, CheckCircle, Clock, Copy, Info, Loader2, Save } from "lucide-react";
 import { ApiError } from "../../api/client";
 import { paralelos as paralelosApi, matriculas as matriculasApi, type ParaleloOpcion, type MatriculaRequest } from "../../api/sagab";
 import { DateField } from "../components/DateField";
@@ -147,7 +147,12 @@ export function MatriculaView() {
   const [touchedFields, setTouchedFields] = useState<Partial<Record<FieldKey, boolean>>>({});
   const [attempted, setAttempted] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState<{ codigo: string; usuarioEstudiante: string; usuarioRepresentante: string; representanteNuevo: boolean } | null>(null);
+  const [saved, setSaved] = useState<{
+    codigo: string;
+    usuarioEstudiante: string;
+    canalActivacion: "EMAIL" | "ADMIN_LINK" | "BOTH";
+    enlaceActivacion: string | null;
+  } | null>(null);
   const [paralelosOpciones, setParalelosOpciones] = useState<ParaleloOpcion[]>([]);
   const [loadingParalelos, setLoadingParalelos] = useState(true);
   const [errorParalelos, setErrorParalelos] = useState<string | null>(null);
@@ -236,8 +241,10 @@ export function MatriculaView() {
     try {
       const resp = await matriculasApi.crear(req);
       setSaved({
-        codigo: resp.codigo, usuarioEstudiante: resp.usuarioEstudiante,
-        usuarioRepresentante: resp.usuarioRepresentante, representanteNuevo: resp.representanteNuevo,
+        codigo: resp.codigo,
+        usuarioEstudiante: resp.usuarioEstudiante,
+        canalActivacion: resp.canalActivacion,
+        enlaceActivacion: resp.enlaceActivacion,
       });
       toast.success(`Matrícula registrada correctamente · código ${resp.codigo}`);
       toast.success(`Usuario creado correctamente: ${resp.usuarioEstudiante}`);
@@ -252,6 +259,15 @@ export function MatriculaView() {
   };
 
   const docsOk = form.documentos.length === DOCUMENTOS_REQUERIDOS.length;
+
+  const copiarActivacion = async (enlace: string) => {
+    try {
+      await navigator.clipboard.writeText(enlace);
+      toast.success("Enlace de activación copiado. Entréguelo únicamente al representante.");
+    } catch {
+      toast.error("No se pudo copiar automáticamente. Seleccione y copie el enlace manualmente.");
+    }
+  };
 
   return (
     <div className="matricula-form">
@@ -294,7 +310,7 @@ export function MatriculaView() {
         .matricula-form .rdp { --rdp-accent-color: #2E75B6; --rdp-background-color: #EAF2FB; margin: 0; }
       `}</style>
 
-      <TopBar title="Matrícula de Estudiante" subtitle="Formulario de inscripción · registra al estudiante y, si es nuevo, la cuenta de su representante" />
+      <TopBar title="Matrícula de Estudiante" subtitle="Formulario de inscripción · registra al estudiante y los datos de contacto de su representante" />
       <div className="p-4" style={{ maxWidth: 560 }}>
 
         {/* Alertas de negocio (no dependen de un solo campo) */}
@@ -403,9 +419,20 @@ export function MatriculaView() {
           </div>
         </div>
 
-        {/* 3. Representante legal y contacto */}
+        {/* 3. Representante legal y contacto (información, sin cuenta de acceso) */}
         <div className="card shadow-sm mb-3">
-          <h2 className="card-header bg-white h6 mb-0">Representante legal y contacto</h2>
+          <div className="card-header bg-white">
+            <h2 className="h6 mb-1">Padre, madre o representante legal</h2>
+            <div
+              className="mt-2 d-flex align-items-start gap-2 rounded-3 border px-3 py-2"
+              style={{ backgroundColor: "#EAF6FF", borderColor: "#7EB8D8", color: "#123B5A" }}
+            >
+              <Info size={17} className="flex-shrink-0 mt-1" aria-hidden="true" />
+              <p className="mb-0 small fw-semibold lh-sm">
+                Estos datos se guardan únicamente en la ficha de matrícula. <strong>No se creará una cuenta de usuario para el representante.</strong>
+              </p>
+            </div>
+          </div>
           <div className="card-body d-flex flex-column gap-3">
             <FormField label="Nombres del representante" error={err("representanteNombres")}>
               <input className={cls("representanteNombres", "form-control")} value={form.representanteNombres} onChange={e => set("representanteNombres", e.target.value)} placeholder="Ej. Ana María" autoComplete="given-name" maxLength={80} />
@@ -467,14 +494,19 @@ export function MatriculaView() {
             <CheckCircle size={18} className="flex-shrink-0 mt-1" aria-hidden="true" />
             <div>
               <p className="mb-1 fw-semibold">Matrícula registrada correctamente · código {saved.codigo}</p>
-              <p className="mb-1 small">Usuario del estudiante (Portal Familiar): <strong>{saved.usuarioEstudiante}</strong> · contraseña inicial: su número de cédula (deberá cambiarla al ingresar por primera vez).</p>
-              {saved.representanteNuevo ? (
-                <p className="mb-0 small">
-                  Se creó una cuenta nueva para el representante. Usuario: <strong>{saved.usuarioRepresentante}</strong>. La contraseña inicial corresponde a la cédula registrada y deberá cambiarse al ingresar por primera vez.
-                </p>
-              ) : (
-                <p className="mb-0 small">El representante ya tenía una cuenta (usuario <strong>{saved.usuarioRepresentante}</strong>) y fue vinculado a este estudiante.</p>
-              )}
+              <p className="mb-1 small">Usuario del estudiante (Portal Familiar): <strong>{saved.usuarioEstudiante}</strong>.</p>
+              {saved.enlaceActivacion ? <>
+                <p className="mb-2 small">La cuenta fue creada y quedó pendiente de definir su contraseña. Copie este enlace de un solo uso y entréguelo únicamente al representante:</p>
+                {saved.canalActivacion === "BOTH" && <p className="mb-2 small">También se enviará al correo registrado un mensaje con el código de matrícula, el usuario y este enlace.</p>}
+                <div className="d-flex flex-column gap-2 rounded border bg-white p-2">
+                  <span className="small text-break user-select-all">{saved.enlaceActivacion}</span>
+                  <button type="button" className="btn btn-sm btn-outline-primary align-self-start"
+                    onClick={() => void copiarActivacion(saved.enlaceActivacion!)}>
+                    <Copy size={14} className="me-1" aria-hidden="true" />Copiar enlace de activación
+                  </button>
+                </div>
+              </> : <p className="mb-1 small">La cuenta quedó pendiente de activación. El enlace seguro de un solo uso se está enviando al correo del representante.</p>}
+              <p className="mb-0 small">Los datos del padre, madre o representante quedaron registrados solo como contacto; no se creó ninguna cuenta adicional.</p>
             </div>
           </div>
         )}

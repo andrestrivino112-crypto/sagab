@@ -29,11 +29,16 @@ public class StorageController {
     public ResponseEntity<InputStreamResource> descargarLocal(@PathVariable String token) throws IOException {
         StorageService.ArchivoLocal archivo = storage.resolverDescargaLocal(token);
         return ResponseEntity.ok()
-                .contentType(MediaType.parseMediaType(archivo.mimeType()))
+                // Todo archivo es una descarga opaca. SAGAB permite material HTML/texto y,
+                // si se renderizara inline bajo el mismo origen, un documento subido podría
+                // ejecutar JavaScript y leer el JWT de sessionStorage (XSS almacenado).
+                .contentType(MediaType.APPLICATION_OCTET_STREAM)
                 .contentLength(Files.size(archivo.ruta()))
                 .cacheControl(CacheControl.noStore())
+                .header("X-Content-Type-Options", "nosniff")
+                .header("Content-Security-Policy", "sandbox; default-src 'none'")
                 .header(HttpHeaders.CONTENT_DISPOSITION,
-                        "inline; filename=\"" + archivo.ruta().getFileName().toString().replace("\"", "") + "\"")
+                        "attachment; filename=\"" + archivo.ruta().getFileName().toString().replace("\"", "") + "\"")
                 .body(new InputStreamResource(Files.newInputStream(archivo.ruta())));
     }
 }

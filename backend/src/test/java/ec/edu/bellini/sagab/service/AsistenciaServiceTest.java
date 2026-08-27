@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -82,6 +83,8 @@ class AsistenciaServiceTest {
 
         assertEquals(1, resultado.get("registrados"));
         verify(f.asistencias).saveAll(anyList());
+        verify(f.asistencias).contarAusenciasConsecutivasPorParalelo(7);
+        verify(f.asistencias, never()).contarAusenciasConsecutivas(anyLong());
     }
 
     @Test

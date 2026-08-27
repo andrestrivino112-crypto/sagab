@@ -45,6 +45,9 @@ public class Calificacion {
     @Column(length = 250)
     private String observacion;
 
+    @Column(nullable = false, length = 20)
+    private String origen = "MANUAL";
+
     @Column(name = "registrado_por", nullable = false)
     private Long registradoPor;
 }

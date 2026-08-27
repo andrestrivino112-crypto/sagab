@@ -6,7 +6,9 @@ services:
     environment:
       POSTGRES_DB: sagab
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: sagab_postgres_local_only
+      POSTGRES_PASSWORD: ${SAGAB_POSTGRES_PASSWORD:?Defina SAGAB_POSTGRES_PASSWORD en .env}
+      SAGAB_DB_APP_PASSWORD: ${SAGAB_DB_PASSWORD:?Defina SAGAB_DB_PASSWORD en .env}
+      SAGAB_INCLUDE_LEGACY_CATALOG: ${SAGAB_INCLUDE_LEGACY_CATALOG:-true}
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d sagab"]
       interval: 5s
@@ -14,8 +16,60 @@ services:
       retries: 20
     volumes:
       - sagab_postgres:/var/lib/postgresql/data
+      # Socket Unix compartido solo entre tareas administrativas locales. Así
+      # una instalación antigua puede rotar/provisionar roles aunque la clave
+      # histórica de postgres no coincida todavía con el .env actual.
+      - sagab_postgres_socket:/var/run/postgresql
       - ./database:/database:ro
       - ./deploy/docker/init-db.sh:/docker-entrypoint-initdb.d/00-sagab.sh:ro
+
+  database-prepare:
+    image: postgres:17-alpine
+    restart: "no"
+    environment:
+      PGHOST: /var/run/postgresql
+      PGPORT: 5432
+      PGDATABASE: sagab
+      SAGAB_POSTGRES_PASSWORD: ${SAGAB_POSTGRES_PASSWORD:?Defina SAGAB_POSTGRES_PASSWORD en .env}
+      # Compatibilidad con instalaciones locales existentes: si aún no se ha
+      # agregado el cuarto secreto, solo este Compose aislado reutiliza el de
+      # postgres. Producción siempre exige uno distinto mediante archivos.
+      SAGAB_DB_MIGRATOR_PASSWORD: ${SAGAB_DB_MIGRATOR_PASSWORD:-${SAGAB_POSTGRES_PASSWORD:?Defina SAGAB_POSTGRES_PASSWORD en .env}}
+    depends_on:
+      database:
+        condition: service_healthy
+    volumes:
+      - ./deploy/database:/opt/sagab/database:ro
+      - ./database:/opt/sagab/legacy:ro
+      - sagab_postgres_socket:/var/run/postgresql
+    entrypoint: ["/bin/sh", "/opt/sagab/database/prepare-local.sh"]
+
+  migration:
+    image: flyway/flyway:13.3.0-alpine
+    restart: "no"
+    environment:
+      FLYWAY_URL: jdbc:postgresql://database:5432/sagab
+      FLYWAY_USER: sagab_migrator
+      FLYWAY_PASSWORD: ${SAGAB_DB_MIGRATOR_PASSWORD:-${SAGAB_POSTGRES_PASSWORD:?Defina SAGAB_POSTGRES_PASSWORD en .env}}
+      FLYWAY_LOCATIONS: filesystem:/flyway/sql
+      FLYWAY_SCHEMAS: sagab,auditoria
+      FLYWAY_DEFAULT_SCHEMA: sagab
+      FLYWAY_TABLE: flyway_schema_history
+      # Seguro únicamente en este Compose local: database-prepare acaba de
+      # validar el legado v36 de forma estricta antes de permitir el baseline.
+      FLYWAY_BASELINE_ON_MIGRATE: "true"
+      FLYWAY_BASELINE_VERSION: "36"
+      FLYWAY_CLEAN_DISABLED: "true"
+      FLYWAY_OUT_OF_ORDER: "false"
+      FLYWAY_VALIDATE_ON_MIGRATE: "true"
+      FLYWAY_VALIDATE_MIGRATION_NAMING: "true"
+      FLYWAY_CONNECT_RETRIES: "10"
+    command: ["migrate"]
+    depends_on:
+      database-prepare:
+        condition: service_completed_successfully
+    volumes:
+      - ./database/migrations:/flyway/sql:ro
 
   backend:
     build:
@@ -25,12 +79,21 @@ services:
       SAGAB_DB_PORT: 5432
       SAGAB_DB_NAME: sagab
       SAGAB_DB_USER: sagab_app
-      SAGAB_DB_PASSWORD: CAMBIAR_EN_PRODUCCION_app
-      SAGAB_JWT_SECRET: SAGAB-demo-local-2026-cambiar-antes-de-produccion
-      SAGAB_CORS: http://localhost:8088
+      SAGAB_DB_PASSWORD: ${SAGAB_DB_PASSWORD:?Defina SAGAB_DB_PASSWORD en .env}
+      SAGAB_JWT_SECRET: ${SAGAB_JWT_SECRET:?Defina SAGAB_JWT_SECRET en .env}
+      SAGAB_DOWNLOAD_SIGNING_SECRET: ${SAGAB_DOWNLOAD_SIGNING_SECRET:-${SAGAB_JWT_SECRET:?Defina SAGAB_JWT_SECRET en .env}}
+      SAGAB_CORS: ${SAGAB_CORS:-http://localhost:8088}
+      SAGAB_PUBLIC_URL: ${SAGAB_PUBLIC_URL:-http://localhost:8088}
+      SAGAB_INVITATION_DELIVERY: ${SAGAB_INVITATION_DELIVERY:-ADMIN_LINK}
+      SAGAB_INSTITUTION_NAME: ${SAGAB_INSTITUTION_NAME:-Institución Educativa}
+      SAGAB_STUDENT_EMAIL_DOMAIN: ${SAGAB_STUDENT_EMAIL_DOMAIN:-estudiantes.local}
+      SAGAB_SMTP_HOST: ${SAGAB_SMTP_HOST:-smtp.gmail.com}
+      SAGAB_SMTP_USER: ${SAGAB_SMTP_USER:-}
+      SAGAB_SMTP_PASS: ${SAGAB_SMTP_PASS:-}
+      SPRING_MAIL_PORT: ${SAGAB_SMTP_PORT:-587}
     depends_on:
-      database:
-        condition: service_healthy
+      migration:
+        condition: service_completed_successfully
     volumes:
       - sagab_uploads:/app/data/uploads
     ports:
@@ -42,8 +105,10 @@ services:
     depends_on:
       - backend
     ports:
-      - "8088:80"
+      # Solo loopback: el acceso remoto debe pasar por un proxy/túnel explícito, no por la LAN.
+      - "127.0.0.1:8088:8080"
 
 volumes:
   sagab_postgres:
+  sagab_postgres_socket:
   sagab_uploads:

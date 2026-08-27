@@ -52,5 +52,5 @@ public class Notificacion {
     @Column(name = "creado_en", insertable = false, updatable = false)
     private OffsetDateTime creadoEn;
 
-    public enum TipoNotificacion { CALIFICACION, PAGO, MENSAJE, SISTEMA }
+    public enum TipoNotificacion { CALIFICACION, PAGO, MENSAJE, SISTEMA, CALENDARIO }
 }

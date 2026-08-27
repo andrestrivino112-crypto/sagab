@@ -10,6 +10,7 @@ import org.springframework.data.repository.query.Param;
 import java.util.List;
 import java.util.Optional;
 import java.time.Instant;
+import java.time.LocalDate;
 
 public interface EstudianteRepository extends JpaRepository<Estudiante, Long> {
 
@@ -20,9 +21,26 @@ public interface EstudianteRepository extends JpaRepository<Estudiante, Long> {
     @Query(value = """
             SELECT e.id_estudiante AS idEstudiante, e.codigo AS codigo,
                    e.apellidos || ' ' || e.nombres AS nombreCompleto,
-                   p.nivel AS curso, p.seccion AS paralelo, p.anio_lectivo AS anioLectivo
+                   e.cedula AS cedula, e.fecha_nacimiento AS fechaNacimiento,
+                   e.genero AS genero,
+                   p.nivel AS curso, p.seccion AS paralelo, p.anio_lectivo AS anioLectivo,
+                   e.telefono AS telefono, e.tipo_sangre AS tipoSangre,
+                   e.condicion_medica AS condicionMedica,
+                   e.institucion_procedencia AS institucionProcedencia,
+                   e.contacto_emergencia AS contactoEmergencia,
+                   e.documentos_entregados AS documentosEntregados,
+                   COALESCE(e.representante_nombres, ur.nombres) AS representanteNombres,
+                   COALESCE(e.representante_apellidos, ur.apellidos) AS representanteApellidos,
+                   COALESCE(e.representante_cedula, ur.cedula) AS representanteCedula,
+                   COALESCE(e.parentesco, r.parentesco) AS parentesco,
+                   COALESCE(e.representante_email, ur.email) AS representanteEmail,
+                   COALESCE(e.representante_telefono, ur.telefono) AS representanteTelefono,
+                   COALESCE(e.direccion, r.direccion) AS direccion,
+                   e.creado_en AS fechaMatricula
             FROM sagab.estudiante e
             JOIN sagab.paralelo p ON p.id_paralelo = e.id_paralelo
+            LEFT JOIN sagab.representante r ON r.id_representante = e.id_representante
+            LEFT JOIN sagab.usuario ur ON ur.id_usuario = r.id_usuario
             WHERE e.activo = true AND p.anio_lectivo = :anioLectivo
             ORDER BY p.nivel, p.seccion, e.apellidos, e.nombres
             """, nativeQuery = true)
@@ -71,7 +89,7 @@ public interface EstudianteRepository extends JpaRepository<Estudiante, Long> {
             WHERE e.activo AND (
                 (e.apellidos || ' ' || e.nombres) ILIKE '%' || :q || '%'
                 OR e.cedula = :q
-                OR ur.cedula = :q
+                OR COALESCE(e.representante_cedula, ur.cedula) = :q
             )
             ORDER BY e.apellidos, e.nombres
             """, nativeQuery = true)
@@ -159,12 +177,35 @@ public interface EstudianteRepository extends JpaRepository<Estudiante, Long> {
         Long getIdEstudiante();
         String getCodigo();
         String getNombreCompleto();
+        String getCedula();
+        LocalDate getFechaNacimiento();
+        String getGenero();
         String getCurso();
         String getParalelo();
         String getAnioLectivo();
+        String getTelefono();
+        String getTipoSangre();
+        String getCondicionMedica();
+        String getInstitucionProcedencia();
+        String getContactoEmergencia();
+        String getDocumentosEntregados();
+        String getRepresentanteNombres();
+        String getRepresentanteApellidos();
+        String getRepresentanteCedula();
+        String getParentesco();
+        String getRepresentanteEmail();
+        String getRepresentanteTelefono();
+        String getDireccion();
+        Instant getFechaMatricula();
     }
 
-    interface MatriculaRecienteProjection extends MatriculadoProjection {
+    interface MatriculaRecienteProjection {
+        Long getIdEstudiante();
+        String getCodigo();
+        String getNombreCompleto();
+        String getCurso();
+        String getParalelo();
+        String getAnioLectivo();
         Instant getCreadoEn();
     }
 

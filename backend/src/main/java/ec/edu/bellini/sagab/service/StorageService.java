@@ -12,6 +12,7 @@ import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.HeadBucketRequest;
 
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -55,7 +56,7 @@ public class StorageService {
                           @Value("${sagab.storage.secret-key}") String secretKey,
                           @Value("${sagab.storage.local-dir}") String localDir,
                           @Value("${sagab.storage.public-base-url}") String publicBaseUrl,
-                          @Value("${sagab.jwt.secret}") String downloadSecret) {
+                          @Value("${sagab.storage.download-signing-secret}") String downloadSecret) {
         this.s3 = s3;
         this.bucket = bucket;
         this.endpoint = endpoint;
@@ -69,6 +70,23 @@ public class StorageService {
 
     public boolean isS3Configured() {
         return notBlank(bucket) && notBlank(endpoint) && notBlank(accessKey) && notBlank(secretKey);
+    }
+
+    /** Comprobación interna para readiness; nunca devuelve nombres de bucket, rutas ni secretos. */
+    public void verificarDisponibilidad() {
+        exigirConfiguracionCoherente();
+        if (isS3Configured()) {
+            s3.headBucket(HeadBucketRequest.builder().bucket(bucket).build());
+            return;
+        }
+        try {
+            Files.createDirectories(localDir);
+            if (!Files.isDirectory(localDir) || !Files.isWritable(localDir)) {
+                throw new IllegalStateException("El almacenamiento local no está disponible para escritura");
+            }
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("El almacenamiento local no está disponible", e);
+        }
     }
 
     private boolean hayConfiguracionS3Parcial() {
@@ -132,7 +150,12 @@ public class StorageService {
             try (S3Presigner presigner = presigner()) {
                 var presignado = presigner.presignGetObject(GetObjectPresignRequest.builder()
                         .signatureDuration(Duration.ofMinutes(10))
-                        .getObjectRequest(GetObjectRequest.builder().bucket(bucket).key(key).build())
+                        // El bucket tampoco debe renderizar contenido activo inline. Forzar
+                        // descarga evita que HTML/SVG subido se use como documento ejecutable.
+                        .getObjectRequest(GetObjectRequest.builder().bucket(bucket).key(key)
+                                .responseContentDisposition("attachment")
+                                .responseContentType("application/octet-stream")
+                                .build())
                         .build());
                 return presignado.url().toString();
             }

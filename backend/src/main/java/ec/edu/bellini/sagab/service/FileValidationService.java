@@ -28,27 +28,26 @@ public class FileValidationService {
     public enum TipoArchivo {
         PDF, IMAGEN, ZIP_O_DOCX, DOC_ANTIGUO,
         // Usados solo por validarMaterialClase() — más tipos que un "deber" o "comprobante" admiten.
-        DOCX, PPTX, XLSX, ZIP_GENERICO, RAR, VIDEO, AUDIO, TEXTO
+        DOCX, PPTX, XLSX, ZIP_GENERICO, RAR, SEVEN_ZIP, VIDEO, AUDIO, TEXTO
     }
 
     public record Resultado(TipoArchivo tipo, String mimeType, byte[] contenido, String hashSha256) {}
 
-    private static final Set<String> EXTENSIONES_DEBER =
-            Set.of(".pdf", ".doc", ".docx", ".zip", ".jpg", ".jpeg", ".png", ".webp");
     private static final Set<String> EXTENSIONES_COMPROBANTE =
             Set.of(".pdf", ".jpg", ".jpeg", ".png", ".webp");
     /** Recursos de clase: bastante más permisivo — documentos de oficina, comprimidos, video y audio. */
     private static final Set<String> EXTENSIONES_MATERIAL = Set.of(
-            ".pdf", ".doc", ".docx", ".ppt", ".pptx", ".xls", ".xlsx", ".zip", ".rar",
-            ".jpg", ".jpeg", ".png", ".webp", ".gif",
+            ".pdf", ".doc", ".docx", ".ppt", ".pptx", ".xls", ".xlsx",
+            ".odt", ".ods", ".odp", ".zip", ".rar", ".7z",
+            ".jpg", ".jpeg", ".png", ".webp", ".gif", ".heic", ".heif",
             ".mp4", ".mov", ".webm", ".avi", ".mp3", ".m4a", ".wav", ".ogg",
-            ".txt", ".csv");
+            ".txt", ".csv", ".md", ".json", ".xml", ".html", ".rtf");
 
     public Resultado validarDeber(MultipartFile file, long maxBytes) {
-        Resultado r = validarComun(file, maxBytes, EXTENSIONES_DEBER, this::detectarTipoReal);
+        Resultado r = validarComun(file, maxBytes, EXTENSIONES_MATERIAL, this::detectarTipoMaterial);
         if (r.tipo() == null) {
             throw new IllegalArgumentException(
-                    "El archivo no es un PDF, Word, ZIP ni imagen válidos (o su contenido no coincide con la extensión).");
+                    "El archivo no corresponde a un documento, imagen, audio, video, texto o comprimido válido.");
         }
         return r;
     }
@@ -119,12 +118,15 @@ public class FileValidationService {
     private TipoArchivo detectarTipoMaterial(byte[] c, String extension) {
         if (empieza(c, 0x25, 0x50, 0x44, 0x46)) return TipoArchivo.PDF;
         if (esImagen(c)) return TipoArchivo.IMAGEN;
+        if (esHeic(c)) return TipoArchivo.IMAGEN;
         if (empieza(c, 0x52, 0x61, 0x72, 0x21, 0x1A, 0x07)) return TipoArchivo.RAR; // "Rar!" + variantes 4.x/5.x
+        if (empieza(c, 0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C)) return TipoArchivo.SEVEN_ZIP;
         if (esMp4(c)) return extension.equals(".m4a") ? TipoArchivo.AUDIO : TipoArchivo.VIDEO;
         if (esWebm(c) || esAvi(c)) return TipoArchivo.VIDEO;
         if (esMp3(c)) return TipoArchivo.AUDIO;
         if (esWav(c) || esOgg(c)) return TipoArchivo.AUDIO;
-        if ((extension.equals(".txt") || extension.equals(".csv")) && esTextoUtf8(c)) return TipoArchivo.TEXTO;
+        if (Set.of(".txt", ".csv", ".md", ".json", ".xml", ".html", ".rtf").contains(extension)
+                && esTextoUtf8(c)) return TipoArchivo.TEXTO;
         if (empieza(c, 0x50, 0x4B, 0x03, 0x04) || empieza(c, 0x50, 0x4B, 0x05, 0x06)) {
             return subtipoZip(c);
         }
@@ -153,6 +155,13 @@ public class FileValidationService {
         if (empieza(c, 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)) return true;    // PNG
         if (empieza(c, 0x47, 0x49, 0x46, 0x38)) return true;                           // GIF87a/GIF89a
         return empieza(c, 0x52, 0x49, 0x46, 0x46) && contieneWebp(c);                  // RIFF....WEBP
+    }
+
+    /** HEIC/HEIF usan el contenedor ISO-BMFF; la marca de archivo aparece después del tamaño y `ftyp`. */
+    private boolean esHeic(byte[] c) {
+        if (c.length < 12 || c[4] != 'f' || c[5] != 't' || c[6] != 'y' || c[7] != 'p') return false;
+        String marca = new String(c, 8, 4, StandardCharsets.US_ASCII).toLowerCase();
+        return Set.of("heic", "heix", "hevc", "hevx", "heim", "heis", "mif1", "msf1").contains(marca);
     }
 
     private boolean esOle2(byte[] c) {
@@ -222,6 +231,8 @@ public class FileValidationService {
                 case ".png" -> "image/png";
                 case ".webp" -> "image/webp";
                 case ".gif" -> "image/gif";
+                case ".heic" -> "image/heic";
+                case ".heif" -> "image/heif";
                 default -> "image/jpeg";
             };
             case ZIP_O_DOCX -> extension.equals(".docx")
@@ -237,6 +248,7 @@ public class FileValidationService {
             case XLSX -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
             case ZIP_GENERICO -> "application/zip";
             case RAR -> "application/vnd.rar";
+            case SEVEN_ZIP -> "application/x-7z-compressed";
             case VIDEO -> switch (extension) {
                 case ".webm" -> "video/webm";
                 case ".avi" -> "video/x-msvideo";
@@ -249,7 +261,14 @@ public class FileValidationService {
                 case ".m4a" -> "audio/mp4";
                 default -> "audio/mpeg";
             };
-            case TEXTO -> extension.equals(".csv") ? "text/csv; charset=utf-8" : "text/plain; charset=utf-8";
+            case TEXTO -> switch (extension) {
+                case ".csv" -> "text/csv; charset=utf-8";
+                case ".json" -> "application/json";
+                case ".xml" -> "application/xml";
+                case ".html" -> "text/html; charset=utf-8";
+                case ".rtf" -> "application/rtf";
+                default -> "text/plain; charset=utf-8";
+            };
         };
     }
 

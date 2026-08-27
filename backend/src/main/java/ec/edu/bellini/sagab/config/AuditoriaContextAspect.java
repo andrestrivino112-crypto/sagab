@@ -1,5 +1,6 @@
 package ec.edu.bellini.sagab.config;
 
+import ec.edu.bellini.sagab.web.ClientIpResolver;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.aspectj.lang.annotation.Aspect;
@@ -29,6 +30,12 @@ public class AuditoriaContextAspect {
     @PersistenceContext
     private EntityManager em;
 
+    private final ClientIpResolver clientIpResolver;
+
+    public AuditoriaContextAspect(ClientIpResolver clientIpResolver) {
+        this.clientIpResolver = clientIpResolver;
+    }
+
     @Before("@within(org.springframework.transaction.annotation.Transactional) || " +
             "@annotation(org.springframework.transaction.annotation.Transactional)")
     public void propagarContexto() {
@@ -40,7 +47,8 @@ public class AuditoriaContextAspect {
         String ip = "";
         var attrs = RequestContextHolder.getRequestAttributes();
         if (attrs instanceof ServletRequestAttributes sra) {
-            ip = sra.getRequest().getRemoteAddr();
+            String resuelta = clientIpResolver.resolver(sra.getRequest());
+            ip = resuelta == null ? "" : resuelta;
         }
 
         em.createNativeQuery("SELECT set_config('sagab.usuario_app', :u, true), " +

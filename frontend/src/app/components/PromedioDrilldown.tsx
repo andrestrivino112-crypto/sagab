@@ -36,8 +36,11 @@ export function PromedioDrilldown({ onClose }: { onClose: () => void }) {
   }, []);
 
   const esTendencia = tab === "porAnioLectivo";
-  const tendencia: TendenciaAnual[] = detalle?.porAnioLectivo ?? [];
-  const filas: PromedioAgrupado[] = esTendencia ? [] : (detalle?.[tab] ?? []);
+  const tendencia = useMemo<TendenciaAnual[]>(() => detalle?.porAnioLectivo ?? [], [detalle]);
+  const filas = useMemo<PromedioAgrupado[]>(
+    () => esTendencia ? [] : (detalle?.[tab] ?? []),
+    [detalle, esTendencia, tab],
+  );
 
   const totalCalificaciones = useMemo(() => filas.reduce((s, f) => s + f.totalCalificaciones, 0), [filas]);
 

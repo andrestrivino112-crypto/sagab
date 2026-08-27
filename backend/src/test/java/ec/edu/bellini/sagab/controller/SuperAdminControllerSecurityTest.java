@@ -2,6 +2,7 @@ package ec.edu.bellini.sagab.controller;
 
 import ec.edu.bellini.sagab.dto.SuperAdminDtos;
 import ec.edu.bellini.sagab.service.SuperAdminService;
+import ec.edu.bellini.sagab.web.ClientIpResolver;
 import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,8 +32,10 @@ class SuperAdminControllerSecurityTest {
     @EnableMethodSecurity
     static class Config {
         @Bean SuperAdminService superAdminService() { return mock(SuperAdminService.class); }
-        @Bean SuperAdminController superAdminController(SuperAdminService service) {
-            return new SuperAdminController(service);
+        @Bean ClientIpResolver clientIpResolver() { return new ClientIpResolver(""); }
+        @Bean SuperAdminController superAdminController(SuperAdminService service,
+                                                        ClientIpResolver resolver) {
+            return new SuperAdminController(service, resolver);
         }
     }
 
@@ -41,7 +44,7 @@ class SuperAdminControllerSecurityTest {
 
     @Test
     @WithMockUser(username = "superadmin@bellini.edu.ec", roles = "SUPER_ADMIN")
-    void superAdminPuedeUsarLosTresEndpoints() {
+    void superAdminPuedeUsarLosCuatroEndpoints() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         HttpServletRequest request = mock(HttpServletRequest.class);
         var pagina = new SuperAdminDtos.PaginaUsuarios(List.of(), 0, 20, 0, 0);
@@ -51,6 +54,7 @@ class SuperAdminControllerSecurityTest {
         assertDoesNotThrow(() -> controller.restablecerClave(2L, auth, request));
         assertDoesNotThrow(() -> controller.cambiarEstado(2L,
                 new SuperAdminDtos.CambiarEstadoRequest("INACTIVO"), auth, request));
+        assertDoesNotThrow(() -> controller.eliminarCuenta(2L, auth, request));
     }
 
     @Test
@@ -89,6 +93,8 @@ class SuperAdminControllerSecurityTest {
         assertThrows(AccessDeniedException.class,
                 () -> controller.cambiarEstado(2L,
                         new SuperAdminDtos.CambiarEstadoRequest("INACTIVO"), auth, request));
+        assertThrows(AccessDeniedException.class,
+                () -> controller.eliminarCuenta(2L, auth, request));
         verifyNoInteractions(service);
     }
 }

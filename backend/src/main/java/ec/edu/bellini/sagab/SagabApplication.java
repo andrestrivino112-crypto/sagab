@@ -2,6 +2,7 @@ package ec.edu.bellini.sagab;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
 
@@ -9,7 +10,9 @@ import org.springframework.transaction.annotation.EnableTransactionManagement;
  * SAGAB — Sistema Avanzado de Gestión Académica Bellini.
  * Punto de entrada de la aplicación Spring Boot.
  */
-@SpringBootApplication
+// SAGAB autentica exclusivamente con AuthService + JwtAuthFilter. Excluir el usuario básico
+// autogenerado evita publicar una contraseña irrelevante en cada log de arranque.
+@SpringBootApplication(exclude = UserDetailsServiceAutoConfiguration.class)
 @EnableScheduling
 // order=0 fija el advisor transaccional por debajo de Ordered.LOWEST_PRECEDENCE (el valor por
 // defecto sin esta anotación, el mismo que usa AuditoriaContextAspect) para que la transacción

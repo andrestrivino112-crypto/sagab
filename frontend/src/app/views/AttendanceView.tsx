@@ -13,6 +13,7 @@ import { useToast } from "../components/Toast";
 import { useAsignaciones } from "../hooks/useAsignaciones";
 import { initials } from "../helpers";
 import type { AttendanceStatus, Screen } from "../types";
+import { ClaseActivaDocente } from "../components/ClaseActivaDocente";
 
 type AttendanceUiStatus = AttendanceStatus | "late";
 
@@ -57,7 +58,7 @@ const fechaLocalIso = (fecha = new Date()) => {
 export function AttendanceView({ onNavigate }: { onNavigate: (s: Screen) => void }) {
   const toast = useToast();
   const {
-    opciones: asignacionesOpciones, idAsignacion, setIdAsignacion, asignacion,
+    opciones: asignacionesOpciones, asignacion,
     error: errorAsignaciones, loading: loadingAsignaciones, recargar: recargarAsignaciones,
   } = useAsignaciones();
   const [fecha, setFecha] = useState(fechaLocalIso);
@@ -71,6 +72,11 @@ export function AttendanceView({ onNavigate }: { onNavigate: (s: Screen) => void
   const [ultimoGuardado, setUltimoGuardado] = useState<{ fecha: string; hora: string } | null>(null);
   const [hayCambios, setHayCambios] = useState(false);
   const solicitudActual = useRef(0);
+  const idParalelo = asignacion?.idParalelo;
+
+  const invalidarSolicitud = useCallback(() => {
+    solicitudActual.current++;
+  }, []);
 
   const cargarDatos = useCallback(async () => {
     const solicitud = ++solicitudActual.current;
@@ -80,16 +86,16 @@ export function AttendanceView({ onNavigate }: { onNavigate: (s: Screen) => void
     setHayCambios(false);
     setErrorApi(null);
     setAdvertenciaApi(null);
-    if (!asignacion) {
+    if (idParalelo == null) {
       setLoading(false);
       return;
     }
     setLoading(true);
     try {
       const resultados = await Promise.allSettled([
-        estudiantesApi.porParalelo(asignacion.idParalelo),
-        asistenciaApi.consecutivasPorParalelo(asignacion.idParalelo),
-        asistenciaApi.porParalelo(asignacion.idParalelo, fecha),
+        estudiantesApi.porParalelo(idParalelo),
+        asistenciaApi.consecutivasPorParalelo(idParalelo),
+        asistenciaApi.porParalelo(idParalelo, fecha),
       ] as const);
       if (solicitud !== solicitudActual.current) return;
       const [listaResultado, consecutivasResultado, registrosResultado] = resultados;
@@ -114,16 +120,16 @@ export function AttendanceView({ onNavigate }: { onNavigate: (s: Screen) => void
     } finally {
       if (solicitud === solicitudActual.current) setLoading(false);
     }
-  }, [asignacion?.idParalelo, fecha]);
+  }, [fecha, idParalelo]);
 
   useEffect(() => {
     void cargarDatos();
-    return () => { solicitudActual.current++; };
-  }, [cargarDatos]);
+    return invalidarSolicitud;
+  }, [cargarDatos, invalidarSolicitud]);
 
   useEffect(() => {
     setUltimoGuardado(null);
-  }, [asignacion?.idParalelo, fecha]);
+  }, [fecha, idParalelo]);
 
   const update = (id: number, s: AttendanceUiStatus) => {
     setEstado(p => ({ ...p, [id]: s }));
@@ -164,38 +170,26 @@ export function AttendanceView({ onNavigate }: { onNavigate: (s: Screen) => void
   return (
     <div>
       <TopBar title="Registro de Asistencia" subtitle={fechaFormateada.charAt(0).toUpperCase() + fechaFormateada.slice(1)} />
-      <div className="p-6">
-        <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 mb-4 flex items-center gap-4 flex-wrap">
-          <div className="flex flex-col gap-1 min-w-[280px]">
-            <label className="text-[10px] font-semibold text-gray-600 uppercase tracking-widest">Asignación</label>
-            <select value={idAsignacion} disabled={loadingAsignaciones || saving}
-              onChange={e => setIdAsignacion(e.target.value ? Number(e.target.value) : "")}
-              className="border border-gray-300 rounded-lg px-3 py-1.5 text-sm text-[#1A1A1A] focus:outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6] bg-white">
-              {loadingAsignaciones && <option value="">Cargando asignaciones…</option>}
-              {!loadingAsignaciones && asignacionesOpciones.length === 0 && <option value="">Sin asignaciones</option>}
-              {asignacionesOpciones.map(a => (
-                <option key={a.idAsignacion} value={a.idAsignacion}>
-                  {a.paralelo} · {a.materia} · {a.periodo}{a.periodoActivo ? " · Activo" : ""}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="flex flex-col gap-1">
+      <div className="p-4 sm:p-6">
+        <ClaseActivaDocente asignacion={asignacion} loading={loadingAsignaciones}
+          hayAsignaciones={asignacionesOpciones.length > 0} />
+        <div className="mb-4 flex flex-col gap-4 rounded-xl border border-gray-200 bg-white p-4 shadow-sm sm:flex-row sm:flex-wrap sm:items-end">
+          <div className="flex w-full flex-col gap-1 sm:w-auto">
             <label htmlFor="asistencia-fecha" className="text-[10px] font-semibold text-gray-600 uppercase tracking-widest">Fecha</label>
             <input id="asistencia-fecha" type="date" value={fecha} max={fechaLocalIso()} disabled={saving}
               onChange={e => setFecha(e.target.value)}
-              className="border border-gray-300 rounded-lg px-3 py-1.5 text-sm text-[#1A1A1A] focus:outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6] bg-white" />
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm text-[#1A1A1A] focus:outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6] bg-white" />
           </div>
           {roster.length > 0 && (
-            <div className="flex items-center gap-2.5 ml-4">
+            <div className="flex w-full flex-wrap items-center gap-2 sm:ml-4 sm:w-auto">
               <Badge v="success"><CheckCircle size={11} aria-hidden="true" />{counts.present} Presentes</Badge>
               <Badge v="info"><Clock size={11} aria-hidden="true" />{counts.late} Atrasos</Badge>
               <Badge v="warning"><Clock size={11} aria-hidden="true" />{counts.justified} A. Justificada</Badge>
               <Badge v="error"><AlertTriangle size={11} aria-hidden="true" />{counts.unjustified} A. Injustificada</Badge>
             </div>
           )}
-          <div className="ml-auto flex items-center gap-3">
-            <Btn onClick={guardar} disabled={loadingAsignaciones || loading || saving || roster.length === 0}>
+          <div className="flex w-full items-center gap-3 sm:ml-auto sm:w-auto">
+            <Btn className="w-full sm:w-auto" onClick={guardar} disabled={loadingAsignaciones || loading || saving || roster.length === 0}>
               {saving ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Save size={14} aria-hidden="true" />}
               {saving ? "Guardando…" : "Guardar asistencia"}
             </Btn>
@@ -248,20 +242,20 @@ export function AttendanceView({ onNavigate }: { onNavigate: (s: Screen) => void
           )}
           {!loading && roster.length > 0 && (
           <>
-          <div className="overflow-x-auto">
-          <div className="grid grid-cols-[40px_1fr_200px_180px] gap-4 px-4 py-3 bg-[#F5F7FA] border-b border-gray-200 text-[10px] font-semibold text-gray-600 uppercase tracking-widest items-center min-w-[600px]">
+          <div>
+          <div className="hidden grid-cols-[40px_1fr_200px_180px] items-center gap-4 border-b border-gray-200 bg-[#F5F7FA] px-4 py-3 text-[10px] font-semibold uppercase tracking-widest text-gray-600 lg:grid">
             <span>#</span><span>Estudiante</span><span>Ausencias acum.</span><span>Estado hoy</span>
           </div>
-          <ul className="divide-y divide-gray-100 min-w-[600px]">
+          <ul className="divide-y divide-gray-100">
             {roster.map((e, idx) => {
               const cons = consecutivas[e.id] ?? 0;
               const alert = cons >= 3;
               const s = estado[e.id] ?? "present";
               return (
                 <li key={e.id}
-                  className={`grid grid-cols-[40px_1fr_200px_180px] gap-4 items-center px-4 py-3.5 transition-colors
+                  className={`flex flex-col gap-3 px-4 py-4 transition-colors lg:grid lg:grid-cols-[40px_1fr_200px_180px] lg:items-center lg:gap-4 lg:py-3.5
                     ${alert ? "bg-red-50/40" : idx % 2 === 0 ? "bg-white" : "bg-[#FAFBFC]"} hover:bg-[#EAF2FB]/20`}>
-                  <span className="text-gray-600 text-xs">{idx+1}</span>
+                  <span className="hidden text-xs text-gray-600 lg:block">{idx+1}</span>
                   <div className="flex items-center gap-2.5">
                     <div aria-hidden="true" className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0
                       ${alert ? "bg-red-100 text-[#C62828]" : "bg-[#EAF2FB] text-[#1F4E79]"}`}>
@@ -269,13 +263,13 @@ export function AttendanceView({ onNavigate }: { onNavigate: (s: Screen) => void
                     </div>
                     <span className="text-sm font-medium text-[#1A1A1A]">{e.nombreCompleto}</span>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2 pl-10 lg:pl-0">
                     <span className={`text-sm font-mono ${alert ? "text-[#C62828] font-bold" : "text-gray-500"}`}>
                       {cons} {cons === 1 ? "día" : "días"}
                     </span>
                     {alert && <Badge v="error"><AlertTriangle size={11} aria-hidden="true" />{cons}+ consecutivas</Badge>}
                   </div>
-                  <AttToggle status={s} onChange={v => update(e.id, v)} studentName={e.nombreCompleto} />
+                  <div className="pl-10 lg:pl-0"><AttToggle status={s} onChange={v => update(e.id, v)} studentName={e.nombreCompleto} /></div>
                 </li>
               );
             })}

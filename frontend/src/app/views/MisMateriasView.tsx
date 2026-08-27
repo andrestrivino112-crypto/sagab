@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  AlertCircle, AlertTriangle, ArrowLeft, BookOpen, CheckCircle2, Clock, Download, ExternalLink, File, FileArchive,
-  FileSpreadsheet, FileText, FileUp as FileUpIcon, Film, Image as ImageIcon, Link2, Loader2, Music, Search, Send, Video,
+  AlertCircle, AlertTriangle, ArrowLeft, ArrowUpRight, Atom, BookOpen, Calculator, CheckCircle2, Clock, Download,
+  Dumbbell, ExternalLink, File, FileArchive, FileSpreadsheet, FileText, FileUp as FileUpIcon, Film, Globe2,
+  Image as ImageIcon, Landmark, Laptop2, Link2, Loader2, Music, Palette, Search, Send, Video,
 } from "lucide-react";
 import { ApiError } from "../../api/client";
 import {
@@ -12,6 +13,7 @@ import { EmptyState } from "../components/EmptyState";
 import { Badge, type BadgeVariant } from "../components/Badge";
 import { Btn } from "../components/Btn";
 import { FileUpload } from "../components/FileUpload";
+import { Modal } from "../components/Modal";
 import { useToast } from "../components/Toast";
 
 type Vista = "grid" | "detalle" | "entrega";
@@ -47,6 +49,99 @@ function tiempoRelativo(iso: string): string {
   const horas = Math.abs(diffMs) / 3_600_000;
   const valor = horas < 24 ? `${Math.max(1, Math.round(horas))} h` : `${Math.round(horas / 24)} d`;
   return futuro ? `Faltan ${valor}` : `Hace ${valor}`;
+}
+
+type TemaMateria = {
+  Icono: React.ElementType;
+  fondo: string;
+  sombra: string;
+  detalle: string;
+};
+
+const TEMAS_GENERICOS: TemaMateria[] = [
+  { Icono: BookOpen, fondo: "from-blue-600 via-indigo-600 to-violet-600", sombra: "shadow-indigo-200/80", detalle: "Aprender y descubrir" },
+  { Icono: Atom, fondo: "from-teal-500 via-cyan-500 to-blue-600", sombra: "shadow-cyan-200/80", detalle: "Explorar nuevas ideas" },
+  { Icono: Globe2, fondo: "from-orange-500 via-rose-500 to-pink-600", sombra: "shadow-rose-200/80", detalle: "Conocer y conectar" },
+];
+
+function textoNormalizado(valor: string): string {
+  return valor.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+function temaDeMateria(materia: MateriaEstudianteResponse): TemaMateria {
+  const codigo = materia.codigo.trim().toUpperCase();
+  const texto = textoNormalizado(`${materia.nombre} ${materia.area ?? ""}`);
+
+  if (codigo.startsWith("MAT") || texto.includes("matemat")) {
+    return { Icono: Calculator, fondo: "from-violet-600 via-indigo-600 to-blue-500", sombra: "shadow-indigo-200/80", detalle: "Números y lógica" };
+  }
+  if (codigo.startsWith("LEN") || texto.includes("lengua") || texto.includes("literatura")) {
+    return { Icono: BookOpen, fondo: "from-rose-500 via-pink-500 to-orange-400", sombra: "shadow-rose-200/80", detalle: "Lectura y creatividad" };
+  }
+  if (texto.includes("educacion fisica") || codigo.startsWith("EF")) {
+    return { Icono: Dumbbell, fondo: "from-orange-500 via-red-500 to-rose-600", sombra: "shadow-orange-200/80", detalle: "Movimiento y bienestar" };
+  }
+  if (codigo.startsWith("CCNN") || codigo.startsWith("BIO") || codigo.startsWith("QUI") || codigo.startsWith("FIS")
+    || texto.includes("ciencia") || texto.includes("biolog") || texto.includes("quimica") || texto.includes("fisica")) {
+    return { Icono: Atom, fondo: "from-emerald-500 via-teal-500 to-cyan-500", sombra: "shadow-emerald-200/80", detalle: "Ciencia y experimentación" };
+  }
+  if (codigo.startsWith("HIS") || codigo.startsWith("SOC") || texto.includes("historia") || texto.includes("social")) {
+    return { Icono: Landmark, fondo: "from-amber-500 via-orange-500 to-red-500", sombra: "shadow-orange-200/80", detalle: "Tiempo y sociedad" };
+  }
+  if (codigo.startsWith("ING") || texto.includes("ingles") || texto.includes("english")) {
+    return { Icono: Globe2, fondo: "from-sky-500 via-blue-500 to-indigo-600", sombra: "shadow-sky-200/80", detalle: "Comunicación sin fronteras" };
+  }
+  if (codigo.startsWith("INF") || codigo.startsWith("TEC") || texto.includes("comput") || texto.includes("tecnolog")) {
+    return { Icono: Laptop2, fondo: "from-blue-600 via-cyan-500 to-teal-400", sombra: "shadow-cyan-200/80", detalle: "Tecnología y creación" };
+  }
+  if (codigo.startsWith("ART") || texto.includes("arte") || texto.includes("dibujo")) {
+    return { Icono: Palette, fondo: "from-fuchsia-500 via-purple-500 to-indigo-600", sombra: "shadow-fuchsia-200/80", detalle: "Color e imaginación" };
+  }
+  return TEMAS_GENERICOS[Math.abs(materia.idMateria) % TEMAS_GENERICOS.length];
+}
+
+function TarjetaMateria({ materia, onAbrir }: { materia: MateriaEstudianteResponse; onAbrir: () => void }) {
+  const tema = temaDeMateria(materia);
+  const Icono = tema.Icono;
+  const avance = Math.min(100, Math.max(0, materia.porcentajeAvance));
+
+  return (
+    <button type="button" onClick={onAbrir} aria-label={`Abrir ${materia.nombre}`}
+      className={`group relative isolate min-h-[168px] overflow-hidden rounded-2xl bg-gradient-to-br ${tema.fondo} p-3.5 text-left text-white shadow-lg ${tema.sombra}
+        sm:min-h-[238px] sm:rounded-3xl sm:p-5
+        transition-all duration-300 hover:-translate-y-1.5 hover:shadow-xl focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-300/70`}>
+      <span className="absolute -right-9 -top-10 -z-10 h-36 w-36 rounded-full bg-white/15 transition-transform duration-500 group-hover:scale-125" aria-hidden="true" />
+      <span className="absolute -bottom-16 -left-12 -z-10 h-40 w-40 rounded-full border-[22px] border-white/10" aria-hidden="true" />
+
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/25 bg-white/20 shadow-inner backdrop-blur-sm sm:h-12 sm:w-12 sm:rounded-2xl">
+          <Icono size={20} className="sm:h-[25px] sm:w-[25px]" strokeWidth={2.2} aria-hidden="true" />
+        </div>
+        <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white/15 transition-all duration-300 group-hover:bg-white group-hover:text-slate-800 sm:h-9 sm:w-9" aria-hidden="true">
+          <ArrowUpRight size={16} className="sm:h-[18px] sm:w-[18px]" />
+        </span>
+      </div>
+
+      <div className="mt-3 sm:mt-5">
+        <p className="text-[9px] font-bold uppercase tracking-[0.16em] text-white/75 sm:text-[10px] sm:tracking-[0.18em]">
+          {materia.codigo}{materia.area ? ` · ${materia.area}` : ""}
+        </p>
+        <h3 className="mt-1 text-base font-extrabold leading-tight tracking-tight sm:mt-1.5 sm:text-xl">{materia.nombre}</h3>
+        <p className="mt-0.5 text-[10px] font-medium text-white/80 sm:mt-1 sm:text-xs">{tema.detalle}</p>
+      </div>
+
+      <div className="mt-3 rounded-xl border border-white/15 bg-black/10 p-2 backdrop-blur-sm sm:mt-5 sm:rounded-2xl sm:p-3">
+        <div className="flex items-center justify-between gap-2 text-[10px] sm:gap-3 sm:text-xs">
+          <span className="truncate font-medium text-white/85">Prof. {materia.docente}</span>
+          <span className="rounded-full bg-white px-2 py-0.5 font-extrabold text-slate-800">{avance}%</span>
+        </div>
+        <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-black/15 sm:mt-2 sm:h-2">
+          <div className="h-full rounded-full bg-white shadow-sm" style={{ width: `${avance}%`, transition: "width 0.4s ease" }} />
+        </div>
+        <p className="mt-1 text-[8px] font-semibold uppercase tracking-wider text-white/70 sm:mt-1.5 sm:text-[10px]">Avance de deberes</p>
+      </div>
+    </button>
+  );
 }
 
 export function MisMateriasView({ idEstudiante }: { idEstudiante: number }) {
@@ -140,22 +235,9 @@ export function MisMateriasView({ idEstudiante }: { idEstudiante: number }) {
       ) : materiasFiltradas.length === 0 ? (
         <EmptyState icon={Search} title="Ninguna materia coincide con la búsqueda." />
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-5 lg:grid-cols-3 xl:grid-cols-4">
           {materiasFiltradas.map(m => (
-            <button key={m.idAsignacion} type="button" onClick={() => abrirMateria(m)}
-              className="text-left bg-white rounded-2xl border border-gray-200 shadow-sm p-4 hover:border-[#2E75B6]/40 hover:shadow-md transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2E75B6]/40">
-              <p className="text-[10px] font-semibold text-gray-500 uppercase tracking-widest">{m.codigo}{m.area ? ` · ${m.area}` : ""}</p>
-              <p className="text-sm font-semibold text-[#1A1A1A] mt-1 leading-snug">{m.nombre}</p>
-              <p className="text-xs text-gray-600 mt-1.5">{m.docente}</p>
-              <div className="mt-3">
-                <div className="flex items-center justify-between text-[11px] text-gray-600 mb-1">
-                  <span>Avance de deberes</span><span className="font-semibold">{m.porcentajeAvance}%</span>
-                </div>
-                <div className="h-1.5 bg-gray-100 rounded-full overflow-hidden">
-                  <div className="h-full rounded-full bg-[#2E75B6]" style={{ width: `${m.porcentajeAvance}%`, transition: "width 0.4s ease" }} />
-                </div>
-              </div>
-            </button>
+            <TarjetaMateria key={m.idAsignacion} materia={m} onAbrir={() => abrirMateria(m)} />
           ))}
         </div>
       )}
@@ -392,6 +474,7 @@ function DetalleEntrega({ entrega, idEstudiante, toast, onVolver }: {
 }) {
   const [archivo, setArchivo] = useState<File | null>(null);
   const [enviando, setEnviando] = useState(false);
+  const [confirmandoEnvio, setConfirmandoEnvio] = useState(false);
   const [entregaActual, setEntregaActual] = useState(entrega);
   const [adjuntos, setAdjuntos] = useState<AdjuntoTareaResponse[]>([]);
   const [adjuntosError, setAdjuntosError] = useState<string | null>(null);
@@ -414,14 +497,20 @@ function DetalleEntrega({ entrega, idEstudiante, toast, onVolver }: {
     return () => { vigente = false; };
   }, [entregaActual.idTarea, idEstudiante]);
 
-  const enviar = async () => {
+  const enviar = () => {
+    if (!archivo) return;
+    setConfirmandoEnvio(true);
+  };
+
+  const confirmarEnvio = async () => {
     if (!archivo) return;
     setEnviando(true);
     try {
       const actualizada = await tareasApi.subirEntrega(entregaActual.idTarea, idEstudiante, archivo);
-      toast.success(entregaActual.estado === "PENDIENTE" ? "Deber entregado correctamente" : "Entrega actualizada correctamente");
+      toast.success("Deber enviado a la docente correctamente");
       setEntregaActual(actualizada);
       setArchivo(null);
+      setConfirmandoEnvio(false);
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : "No se pudo subir el archivo.");
     } finally {
@@ -502,24 +591,24 @@ function DetalleEntrega({ entrega, idEstudiante, toast, onVolver }: {
             </div>
           )}
 
-          {pasadoLimite ? (
-            entregaActual.estado === "PENDIENTE" && (
-              <div className="mt-3 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-[#C62828]">
-                <AlertTriangle size={15} className="mt-0.5 flex-shrink-0" aria-hidden="true" />
-                La fecha límite ya pasó. Contacte al docente si necesita entregar de todas formas.
-              </div>
-            )
+          {entregaActual.estado !== "PENDIENTE" ? (
+            <div className="mt-3 flex items-start gap-2 rounded-lg border border-green-200 bg-green-50 px-3 py-2.5 text-sm text-green-800">
+              <CheckCircle2 size={15} className="mt-0.5 flex-shrink-0" aria-hidden="true" />
+              <span><strong>Entrega confirmada.</strong> El archivo fue enviado a la docente y ya no puede editarse ni reemplazarse.</span>
+            </div>
+          ) : pasadoLimite ? (
+            <div className="mt-3 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-[#C62828]">
+              <AlertTriangle size={15} className="mt-0.5 flex-shrink-0" aria-hidden="true" />
+              La fecha límite ya pasó. Contacte al docente si necesita entregar de todas formas.
+            </div>
           ) : (
             <div className="mt-3 space-y-2">
-              {entregaActual.estado !== "PENDIENTE" && (
-                <p className="text-xs text-gray-500">Puede reemplazar el archivo mientras no haya vencido la fecha límite.</p>
-              )}
-              <FileUpload accept=".pdf,.doc,.docx,.zip,.jpg,.jpeg,.png,.webp" maxSizeMb={15} value={archivo}
+              <FileUpload accept=".pdf,.doc,.docx,.zip,.jpg,.jpeg,.png,.webp" mobileAccept="*/*" mobileGallery maxSizeMb={15} value={archivo}
                 onFileSelected={setArchivo} disabled={enviando}
-                label={entregaActual.estado === "PENDIENTE" ? "Adjuntar tarea (PDF, Word, imagen o ZIP)" : "Reemplazar archivo (PDF, Word, imagen o ZIP)"} />
+                label="Adjuntar tarea (PDF, Word, imagen o ZIP)" mobileLabel="Adjuntar archivo desde el celular" />
               <Btn size="sm" onClick={enviar} disabled={!archivo || enviando} className="w-full">
                 {enviando ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <Send size={13} aria-hidden="true" />}
-                {entregaActual.estado === "PENDIENTE" ? "Entregar" : "Editar entrega"}
+                Confirmar y enviar a la docente
               </Btn>
             </div>
           )}
@@ -541,6 +630,27 @@ function DetalleEntrega({ entrega, idEstudiante, toast, onVolver }: {
           </div>
         )}
       </div>
+
+      {confirmandoEnvio && archivo && (
+        <Modal title="Confirmar entrega definitiva" onClose={() => !enviando && setConfirmandoEnvio(false)} size="sm">
+          <div className="space-y-4">
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+              <p className="font-semibold">Revise el archivo antes de enviarlo</p>
+              <p className="mt-1 break-all text-xs">{archivo.name}</p>
+            </div>
+            <p className="text-sm leading-relaxed text-gray-700">
+              Al confirmar, el deber se enviará a la docente y <strong>ya no podrá editarlo ni subir otro archivo</strong>, aunque todavía no venza la fecha límite.
+            </p>
+            <div className="flex justify-end gap-2">
+              <Btn type="button" variant="secondary" onClick={() => setConfirmandoEnvio(false)} disabled={enviando}>Volver</Btn>
+              <Btn type="button" onClick={() => void confirmarEnvio()} disabled={enviando}>
+                {enviando ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Send size={14} aria-hidden="true" />}
+                Sí, enviar definitivamente
+              </Btn>
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

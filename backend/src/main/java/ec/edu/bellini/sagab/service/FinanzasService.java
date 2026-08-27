@@ -8,6 +8,7 @@ import ec.edu.bellini.sagab.model.Notificacion;
 import ec.edu.bellini.sagab.model.ObligacionPago;
 import ec.edu.bellini.sagab.model.Pago;
 import ec.edu.bellini.sagab.model.Rubro;
+import ec.edu.bellini.sagab.model.Usuario;
 import ec.edu.bellini.sagab.repository.EstudianteRepository;
 import ec.edu.bellini.sagab.repository.ObligacionPagoRepository;
 import ec.edu.bellini.sagab.repository.PagoRepository;
@@ -243,14 +244,13 @@ public class FinanzasService {
                 .orElseGet(() -> {
                     Rubro rubro = rubros.findById(idRubro)
                             .orElseThrow(() -> new NoSuchElementException("El motivo de pago (rubro) no existe"));
-                    ObligacionPago nueva = new ObligacionPago();
-                    nueva.setEstudiante(estudiantes.getReferenceById(idEstudiante));
-                    nueva.setRubro(rubro);
-                    nueva.setMes(primerDiaMes);
-                    nueva.setValor(rubro.getValor());
-                    nueva.setFechaVencimiento(primerDiaMes.plusMonths(1).minusDays(1));
-                    nueva.setEstado(ObligacionPago.EstadoPago.PENDIENTE);
-                    return obligaciones.save(nueva);
+                    obligaciones.crearSiNoExiste(
+                            idEstudiante, idRubro, primerDiaMes, rubro.getValor(),
+                            primerDiaMes.plusMonths(1).minusDays(1));
+                    return obligaciones.findByEstudianteIdAndRubroIdAndMes(
+                                    idEstudiante, idRubro, primerDiaMes)
+                            .orElseThrow(() -> new IllegalStateException(
+                                    "No se pudo recuperar la obligación creada de forma idempotente"));
                 });
     }
 
@@ -384,25 +384,28 @@ public class FinanzasService {
                     notificacionService.crearGenerica(estudiante.getUsuario().getId(),
                             Notificacion.TipoNotificacion.PAGO, req.mensaje());
                 }
-                if (estudiante.getRepresentante() != null) {
-                    notificacionService.crearGenerica(estudiante.getRepresentante().getUsuario().getId(),
+                Usuario cuentaRepresentante = usuarioRepresentante(estudiante);
+                if (cuentaRepresentante != null) {
+                    notificacionService.crearGenerica(cuentaRepresentante.getId(),
                             Notificacion.TipoNotificacion.PAGO, req.mensaje());
                 }
             }
             case MENSAJE_INTERNO -> {
                 List<Long> destinatarios = new ArrayList<>();
                 if (estudiante.getUsuario() != null) destinatarios.add(estudiante.getUsuario().getId());
-                if (estudiante.getRepresentante() != null) destinatarios.add(estudiante.getRepresentante().getUsuario().getId());
+                Usuario cuentaRepresentante = usuarioRepresentante(estudiante);
+                if (cuentaRepresentante != null) destinatarios.add(cuentaRepresentante.getId());
                 if (destinatarios.isEmpty()) {
                     throw new IllegalArgumentException("Este estudiante no tiene representante ni cuenta propia a la cual enviar el mensaje.");
                 }
                 mensajeService.enviar(new MensajeDtos.EnviarMensajeRequest(destinatarios, asunto, req.mensaje()), auth);
             }
             case EMAIL -> {
-                if (estudiante.getRepresentante() == null) {
+                String email = emailRepresentante(estudiante);
+                if (email == null || email.isBlank()) {
                     throw new IllegalArgumentException("Este estudiante no tiene representante registrado con correo electrónico.");
                 }
-                emailService.enviar(estudiante.getRepresentante().getUsuario().getEmail(), asunto, req.mensaje());
+                emailService.enviar(email, asunto, req.mensaje());
             }
         }
     }
@@ -442,5 +445,19 @@ public class FinanzasService {
         StringBuilder sb = new StringBuilder("REC-");
         for (int i = 0; i < 10; i++) sb.append(random.nextInt(10));
         return sb.toString();
+    }
+
+    private Usuario usuarioRepresentante(Estudiante estudiante) {
+        return estudiante.getRepresentante() != null
+                ? estudiante.getRepresentante().getUsuario()
+                : null;
+    }
+
+    private String emailRepresentante(Estudiante estudiante) {
+        if (estudiante.getRepresentanteEmail() != null && !estudiante.getRepresentanteEmail().isBlank()) {
+            return estudiante.getRepresentanteEmail().trim();
+        }
+        Usuario cuentaRepresentante = usuarioRepresentante(estudiante);
+        return cuentaRepresentante != null ? cuentaRepresentante.getEmail() : null;
     }
 }

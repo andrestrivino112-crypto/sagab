@@ -5,25 +5,6 @@ import { api, apiBlob, apiForm } from "./client";
 import type { RolSistema } from "./auth";
 
 // ── Calificaciones ─────────────────────────────────────────────────────
-export interface NotaRequest {
-  idEstudiante: number;
-  notaTarea: number;
-  notaClase: number;
-  notaExamen: number;
-  observacion?: string;
-}
-
-export interface NotaResponse {
-  idCalificacion: number;
-  idEstudiante: number;
-  estudiante: string;
-  notaTarea: number;
-  notaClase: number;
-  notaExamen: number;
-  promedio: number;
-  enRiesgo: boolean;      // promedio < 7 → alerta al representante
-}
-
 export interface NotaEstudianteResponse {
   idCalificacion: number;
   materia: string;
@@ -56,14 +37,53 @@ export interface BusquedaCalificacionesFiltros {
   parcial?: number;
 }
 
+export interface ActividadNotaResponse {
+  idEntrega: number | null;
+  idTarea: number;
+  titulo: string;
+  estado: "PENDIENTE" | "ENTREGADO" | "REVISADO";
+  nota: number | null;
+  puntaje: number;
+  fechaRevision: string | null;
+  solicitudPendiente: boolean;
+}
+
+export interface LibroNotaResponse {
+  idEstudiante: number;
+  estudiante: string;
+  curso: string;
+  paralelo: string;
+  materia: string;
+  periodo: string;
+  parcial: number;
+  actividades: ActividadNotaResponse[];
+  promedio: number | null;
+}
+
+export type EstadoSolicitudCambioNota = "PENDIENTE" | "APROBADA" | "RECHAZADA";
+
+export interface SolicitudCambioNotaResponse {
+  idSolicitud: number;
+  idEntrega: number;
+  actividad: string;
+  estudiante: string;
+  curso: string;
+  materia: string;
+  parcial: number;
+  notaActual: number;
+  notaSolicitada: number;
+  motivo: string;
+  estado: EstadoSolicitudCambioNota;
+  solicitadoPor: string;
+  solicitadoEn: string;
+  resueltoPor: string | null;
+  resueltoEn: string | null;
+  respuesta: string | null;
+}
+
 export const calificaciones = {
-  registrarMasivo: (idAsignacion: number, parcial: number, notas: NotaRequest[]) =>
-    api<NotaResponse[]>("/api/calificaciones", {
-      method: "POST",
-      body: { idAsignacion, parcial, notas },
-    }),
-  porAsignacion: (idAsignacion: number, parcial: number) =>
-    api<NotaResponse[]>(`/api/calificaciones/asignacion/${idAsignacion}/parcial/${parcial}`),
+  libroAutomatico: (idAsignacion: number, parcial: number) =>
+    api<LibroNotaResponse[]>(`/api/calificaciones/libro/asignacion/${idAsignacion}/parcial/${parcial}`),
   porEstudiante: (idEstudiante: number) =>
     api<NotaEstudianteResponse[]>(`/api/calificaciones/estudiante/${idEstudiante}`),
   buscar: (filtros: BusquedaCalificacionesFiltros) => {
@@ -71,11 +91,20 @@ export const calificaciones = {
     Object.entries(filtros).forEach(([k, v]) => { if (v !== undefined && v !== null) q.set(k, String(v)); });
     return api<NotaBusquedaResponse[]>(`/api/calificaciones/buscar?${q}`);
   },
-  eliminar: (idCalificacion: number) =>
-    api<void>(`/api/calificaciones/${idCalificacion}`, { method: "DELETE" }),
   /** Papeleta de calificaciones en PDF — botón "Generar Papeleta" de la búsqueda avanzada. */
   papeleta: (idEstudiante: number, idPeriodo?: number) =>
     apiBlob(`/api/calificaciones/${idEstudiante}/papeleta${idPeriodo != null ? `?idPeriodo=${idPeriodo}` : ""}`),
+  solicitarCambio: (idEntrega: number, notaSolicitada: number, motivo: string) =>
+    api<SolicitudCambioNotaResponse>("/api/calificaciones/solicitudes", {
+      method: "POST", body: { idEntrega, notaSolicitada, motivo },
+    }),
+  misSolicitudes: () => api<SolicitudCambioNotaResponse[]>("/api/calificaciones/solicitudes/mias"),
+  solicitudesSecretaria: (estado?: EstadoSolicitudCambioNota) =>
+    api<SolicitudCambioNotaResponse[]>(`/api/calificaciones/solicitudes${estado ? `?estado=${estado}` : ""}`),
+  resolverSolicitud: (idSolicitud: number, decision: "APROBAR" | "RECHAZAR", respuesta?: string) =>
+    api<SolicitudCambioNotaResponse>(`/api/calificaciones/solicitudes/${idSolicitud}/resolver`, {
+      method: "POST", body: { decision, respuesta },
+    }),
 };
 
 // ── Asistencia ─────────────────────────────────────────────────────────
@@ -196,18 +225,37 @@ export const estudiantes = {
   mios: () => api<EstudianteConParalelo[]>("/api/estudiantes/mios"),
   buscar: (q: string) => api<EstudianteConParalelo[]>(`/api/estudiantes/buscar?q=${encodeURIComponent(q)}`),
   matriculados: () => api<EstudianteMatriculado[]>("/api/estudiantes/matriculados"),
+  descargarFichaMatricula: (idEstudiante: number) =>
+    apiBlob(`/api/estudiantes/${idEstudiante}/matricula.pdf`),
 };
 
 export interface EstudianteMatriculado {
   idEstudiante: number;
   codigo: string;
   nombreCompleto: string;
+  cedula: string | null;
+  fechaNacimiento: string;
+  genero: string | null;
   curso: string;
   paralelo: string;
   anioLectivo: string;
+  telefono: string | null;
+  tipoSangre: string | null;
+  condicionMedica: string | null;
+  institucionProcedencia: string | null;
+  contactoEmergencia: string | null;
+  documentosEntregados: string[];
+  representanteNombres: string | null;
+  representanteApellidos: string | null;
+  representanteCedula: string | null;
+  parentesco: string | null;
+  representanteEmail: string | null;
+  representanteTelefono: string | null;
+  direccion: string | null;
+  fechaMatricula: string;
 }
 
-// ── Matrícula (alta de estudiante + representante) ──────────────────────
+// ── Matrícula (alta del estudiante + datos de contacto, sin cuenta familiar) ──
 export interface MatriculaRequest {
   estudianteNombres: string;
   estudianteApellidos: string;
@@ -236,8 +284,8 @@ export interface MatriculaResponse {
   idEstudiante: number;
   codigo: string;
   usuarioEstudiante: string;
-  representanteNuevo: boolean;
-  usuarioRepresentante: string;
+  canalActivacion: "EMAIL" | "ADMIN_LINK" | "BOTH";
+  enlaceActivacion: string | null;
 }
 
 export const matriculas = {
@@ -259,7 +307,8 @@ export interface ResumenDashboard {
   rendimientoPorParalelo: RendimientoParalelo[];
 }
 
-export interface MatriculaRecienteAdministrativa extends EstudianteMatriculado {
+export interface MatriculaRecienteAdministrativa
+  extends Pick<EstudianteMatriculado, "idEstudiante" | "codigo" | "nombreCompleto" | "curso" | "paralelo" | "anioLectivo"> {
   creadoEn: string;
 }
 
@@ -511,7 +560,7 @@ export interface MensajeEnviadoResponse {
 }
 
 // ── Notificaciones (calificación < 7, pagos, y otras genéricas) ──────────
-export type TipoNotificacion = "CALIFICACION" | "PAGO" | "MENSAJE" | "SISTEMA";
+export type TipoNotificacion = "CALIFICACION" | "PAGO" | "MENSAJE" | "SISTEMA" | "CALENDARIO";
 
 export interface NotificacionResponse {
   idNotificacion: number;
@@ -863,8 +912,10 @@ export const auditoria = {
     api<HistorialFilaItem[]>(`/api/auditoria/historial/${tabla}/${idFila}`),
 };
 
-// ── Personal (alta de cuentas DOCENTE / DECE / AUDITOR — solo ADMIN) ───
-export type RolPersonal = "DOCENTE" | "DECE" | "AUDITOR";
+// ── Personal (alta de cuentas de Secretaría / Docente) ─────────────────
+// Secretaría se representa internamente con el rol ADMIN; SUPER_ADMIN también
+// consume este flujo, pero no es un rol que se pueda crear desde Personal.
+export type RolPersonal = "ADMIN" | "DOCENTE";
 
 export interface PersonalRequest {
   nombres: string;
@@ -945,10 +996,13 @@ export const superAdmin = {
     return api<PaginaUsuariosSistema>(`/api/super-admin/usuarios?${q}`);
   },
   restablecerClave: (idUsuario: number) =>
-    api<void>(`/api/super-admin/usuarios/${idUsuario}/restablecer-clave`, { method: "POST" }),
+    api<{ canal: "EMAIL" | "ADMIN_LINK" | "BOTH"; enlaceCredencial: string | null }>(
+      `/api/super-admin/usuarios/${idUsuario}/restablecer-clave`, { method: "POST" }),
   cambiarEstado: (idUsuario: number, estado: EstadoCuentaEditable) =>
     api<void>(`/api/super-admin/usuarios/${idUsuario}/estado`, {
       method: "PATCH",
       body: { estado },
     }),
+  eliminarCuenta: (idUsuario: number) =>
+    api<void>(`/api/super-admin/usuarios/${idUsuario}`, { method: "DELETE" }),
 };

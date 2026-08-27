@@ -28,6 +28,12 @@ public class EventoSeguridadService {
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void logout(String email, String ip, String userAgent) {
+        registrar("LOGOUT", email, "Cierre de sesión y revocación de credenciales",
+                ip, userAgent);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void cuentaGestionada(String actor, String accion, Long idObjetivo, String usernameObjetivo,
                                  String ip, String userAgent) {
         registrar(accion, actor,

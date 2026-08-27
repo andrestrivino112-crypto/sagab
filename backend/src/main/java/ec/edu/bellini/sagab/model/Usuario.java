@@ -29,7 +29,7 @@ public class Usuario {
     private String username;
 
     /** Hash BCrypt — jamás exponer en DTOs ni logs. */
-    @Column(name = "hash_password", nullable = false, length = 100)
+    @Column(name = "hash_password", nullable = false, length = 255)
     private String hashPassword;
 
     @Column(nullable = false, length = 80)
@@ -68,6 +68,10 @@ public class Usuario {
 
     @Column(name = "creado_en", insertable = false, updatable = false)
     private OffsetDateTime creadoEn;
+
+    /** Baja lógica: conserva las referencias históricas, pero invalida definitivamente el acceso. */
+    @Column(name = "eliminada_en")
+    private OffsetDateTime eliminadaEn;
 
     @ManyToMany(fetch = FetchType.EAGER)
     @JoinTable(name = "usuario_rol",

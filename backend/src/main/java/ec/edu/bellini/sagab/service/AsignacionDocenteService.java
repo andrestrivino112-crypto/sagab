@@ -172,6 +172,11 @@ public class AsignacionDocenteService {
         return asignacion.getDocente().getUsuario().getEmail().equalsIgnoreCase(auth.getName());
     }
 
+    /** Consulta reutilizable para recursos que reciben un id de estudiante, no un paralelo. */
+    public boolean esDocenteDelParalelo(Integer idParalelo, String email) {
+        return asignaciones.existsByDocenteUsuarioEmailAndParaleloId(email, idParalelo);
+    }
+
     /**
      * Punto único del chequeo "¿puede este usuario operar sobre este paralelo?" — para
      * operaciones que son por paralelo completo (asistencia, nómina), no por una materia

@@ -5,6 +5,7 @@ import lombok.Getter;
 import lombok.Setter;
 
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 
 /**
  * Datos de menores de edad — protegidos por la LOPDP (Ecuador).
@@ -66,12 +67,37 @@ public class Estudiante {
     @Column(name = "contacto_emergencia", length = 150)
     private String contactoEmergencia;
 
+    /** Datos declarados en la matrícula. No implican ni crean una cuenta de acceso familiar. */
+    @Column(name = "representante_nombres", length = 80)
+    private String representanteNombres;
+
+    @Column(name = "representante_apellidos", length = 80)
+    private String representanteApellidos;
+
+    @Column(name = "representante_cedula", length = 10)
+    private String representanteCedula;
+
+    @Column(name = "parentesco", length = 30)
+    private String parentesco;
+
+    @Column(name = "representante_email", length = 120)
+    private String representanteEmail;
+
+    @Column(name = "representante_telefono", length = 15)
+    private String representanteTelefono;
+
+    @Column(length = 150)
+    private String direccion;
+
     /** Ids de documentos entregados, separados por coma (p. ej. "cedula_est,partida"). */
     @Column(name = "documentos_entregados")
     private String documentosEntregados;
 
     @Column(nullable = false)
     private boolean activo = true;
+
+    @Column(name = "creado_en", insertable = false, updatable = false)
+    private OffsetDateTime creadoEn;
 
     public String nombreCompleto() { return apellidos + " " + nombres; }
 }

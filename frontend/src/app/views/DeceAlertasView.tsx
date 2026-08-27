@@ -51,9 +51,9 @@ export function DeceAlertasView() {
   return (
     <div>
       <TopBar title="Alertas de Asistencia" subtitle="Ausencias injustificadas consecutivas por paralelo (Consejería DECE)" />
-      <div className="p-6">
+      <div className="p-4 sm:p-6">
         <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 mb-4 flex items-center gap-4 flex-wrap">
-          <div className="flex flex-col gap-1 min-w-[280px]">
+          <div className="flex min-w-0 w-full flex-col gap-1 sm:min-w-[280px] sm:flex-1">
             <label className="text-[10px] font-semibold text-gray-600 uppercase tracking-widest">Paralelo</label>
             <select value={idParalelo} onChange={e => setIdParalelo(e.target.value ? Number(e.target.value) : "")}
               className="border border-gray-300 rounded-lg px-3 py-1.5 text-sm text-[#1A1A1A] focus:outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6] bg-white">

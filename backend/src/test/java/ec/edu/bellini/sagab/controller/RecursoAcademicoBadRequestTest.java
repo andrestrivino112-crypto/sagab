@@ -2,6 +2,7 @@ package ec.edu.bellini.sagab.controller;
 
 import ec.edu.bellini.sagab.exception.GlobalExceptionHandler;
 import ec.edu.bellini.sagab.service.EventoSeguridadService;
+import ec.edu.bellini.sagab.web.ClientIpResolver;
 import ec.edu.bellini.sagab.service.RecursoAcademicoService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -25,7 +26,8 @@ class RecursoAcademicoBadRequestTest {
     void configurar() {
         service = mock(RecursoAcademicoService.class);
         var controller = new RecursoAcademicoController(service);
-        var handler = new GlobalExceptionHandler(mock(EventoSeguridadService.class));
+        var handler = new GlobalExceptionHandler(
+                mock(EventoSeguridadService.class), new ClientIpResolver(""));
         mvc = MockMvcBuilders.standaloneSetup(controller)
                 .setControllerAdvice(handler)
                 .build();

@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  AlertCircle, ArrowLeft, CheckCircle2, ChevronLeft, ChevronRight, Clock,
-  KeyRound, Loader2, RefreshCw, Search, ShieldCheck, UserCheck, Users, UserX,
+  AlertCircle, ArrowLeft, CheckCircle2, ChevronLeft, ChevronRight, Clock, Copy,
+  KeyRound, Loader2, RefreshCw, Search, ShieldCheck, Trash2, UserCheck, Users, UserX,
 } from "lucide-react";
 import type { RolSistema } from "../../api/auth";
 import { ApiError } from "../../api/client";
@@ -24,7 +24,8 @@ import { useToast } from "../components/Toast";
 type Seccion = "recuperar" | "cuentas";
 type AccionConfirmada =
   | { tipo: "restablecer"; usuario: UsuarioCuentaSistema }
-  | { tipo: "estado"; usuario: UsuarioCuentaSistema; estado: EstadoCuentaEditable };
+  | { tipo: "estado"; usuario: UsuarioCuentaSistema; estado: EstadoCuentaEditable }
+  | { tipo: "eliminar"; usuario: UsuarioCuentaSistema };
 
 const TAMANO_PAGINA = 20;
 const LIMITE_BUSQUEDA = 10;
@@ -80,21 +81,22 @@ function ResumenCuenta({ usuario }: { usuario: UsuarioCuentaSistema }) {
   </div>;
 }
 
-function AccionesCuenta({ usuario, onRestablecer, onEstado }: {
+function AccionesCuenta({ usuario, onRestablecer, onEstado, onEliminar }: {
   usuario: UsuarioCuentaSistema;
   onRestablecer: (usuario: UsuarioCuentaSistema) => void;
   onEstado: (usuario: UsuarioCuentaSistema, estado: EstadoCuentaEditable) => void;
+  onEliminar: (usuario: UsuarioCuentaSistema) => void;
 }) {
-  const sinCedula = !usuario.cedulaEnmascarada;
-  const restablecimientoDeshabilitado = usuario.esCuentaActual || sinCedula;
+  const esSuperAdmin = usuario.roles.includes("SUPER_ADMIN");
+  const restablecimientoDeshabilitado = usuario.esCuentaActual || esSuperAdmin;
   return <div className="flex flex-wrap items-center justify-end gap-2">
     <button type="button" disabled={restablecimientoDeshabilitado} onClick={() => onRestablecer(usuario)}
-      title={usuario.esCuentaActual ? "Utilice el cambio normal de contraseña para su propia cuenta" : sinCedula ? "La cuenta no tiene una cédula registrada" : undefined}
+      title={esSuperAdmin ? "Cada Superadministrador recupera su propia cuenta mediante el flujo público seguro" : usuario.esCuentaActual ? "Utilice el cambio normal de contraseña para su propia cuenta" : "Enviar un enlace seguro de un solo uso"}
       className="inline-flex items-center gap-1.5 rounded-lg border border-[#2E75B6]/25 bg-[#EAF2FB] px-3 py-1.5 text-xs font-semibold text-[#1F4E79] transition hover:bg-[#D0E4F5] disabled:cursor-not-allowed disabled:opacity-45">
       <KeyRound size={13} aria-hidden="true" />Restablecer
     </button>
-    {usuario.estado === "ACTIVO" && <button type="button" disabled={usuario.esCuentaActual} onClick={() => onEstado(usuario, "INACTIVO")}
-      title={usuario.esCuentaActual ? "No puede deshabilitar su propia cuenta" : undefined}
+    {usuario.estado === "ACTIVO" && <button type="button" disabled={usuario.esCuentaActual || esSuperAdmin} onClick={() => onEstado(usuario, "INACTIVO")}
+      title={esSuperAdmin ? "Las cuentas de Superadministración no pueden deshabilitarse" : usuario.esCuentaActual ? "No puede deshabilitar su propia cuenta" : undefined}
       className="inline-flex items-center gap-1.5 rounded-lg bg-red-50 px-3 py-1.5 text-xs font-semibold text-[#C62828] transition hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-45">
       <UserX size={13} aria-hidden="true" />Deshabilitar
     </button>}
@@ -103,6 +105,11 @@ function AccionesCuenta({ usuario, onRestablecer, onEstado }: {
       <UserCheck size={13} aria-hidden="true" />Habilitar
     </button>}
     {usuario.estado === "BLOQUEADO" && <span className="text-[11px] text-amber-700">Bloqueo automático</span>}
+    <button type="button" disabled={usuario.esCuentaActual || esSuperAdmin} onClick={() => onEliminar(usuario)}
+      title={esSuperAdmin ? "Las cuentas de Superadministración no pueden eliminarse" : usuario.esCuentaActual ? "No puede eliminar su propia cuenta" : "Eliminar cuenta del sistema"}
+      className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#C62828] transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-45">
+      <Trash2 size={13} aria-hidden="true" />Eliminar
+    </button>
   </div>;
 }
 
@@ -112,6 +119,7 @@ export function GestionCuentasView() {
   const [seccion, setSeccion] = useState<Seccion>("recuperar");
   const [accion, setAccion] = useState<AccionConfirmada | null>(null);
   const [procesando, setProcesando] = useState(false);
+  const [enlaceCredencial, setEnlaceCredencial] = useState<{ usuario: string; enlace: string } | null>(null);
   const [revision, setRevision] = useState(0);
 
   const actualizarDatos = () => setRevision(valor => valor + 1);
@@ -121,20 +129,30 @@ export function GestionCuentasView() {
     setProcesando(true);
     try {
       if (accion.tipo === "restablecer") {
-        await superAdminApi.restablecerClave(accion.usuario.idUsuario);
-        toast.success("La contraseña temporal fue restablecida a la cédula registrada. El usuario deberá cambiarla al iniciar sesión.");
-      } else {
+        const resultado = await superAdminApi.restablecerClave(accion.usuario.idUsuario);
+        if (resultado.enlaceCredencial) {
+          setEnlaceCredencial({ usuario: nombreUsuario(accion.usuario), enlace: resultado.enlaceCredencial });
+          toast.success("Se generó un enlace seguro de un solo uso para la cuenta.");
+        } else {
+          toast.success("Se revocaron las sesiones anteriores y se envió un enlace seguro al correo registrado.");
+        }
+      } else if (accion.tipo === "estado") {
         await superAdminApi.cambiarEstado(accion.usuario.idUsuario, accion.estado);
         toast.success(accion.estado === "ACTIVO"
           ? "La cuenta fue habilitada correctamente."
           : "La cuenta fue deshabilitada correctamente.");
+      } else {
+        await superAdminApi.eliminarCuenta(accion.usuario.idUsuario);
+        toast.success("La cuenta fue eliminada del sistema y todas sus sesiones quedaron cerradas.");
       }
       setAccion(null);
       actualizarDatos();
     } catch (error) {
       toast.error(mensajeError(error, accion.tipo === "restablecer"
         ? "No se pudo restablecer la contraseña."
-        : "No se pudo cambiar el estado de la cuenta."));
+        : accion.tipo === "eliminar"
+          ? "No se pudo eliminar la cuenta."
+          : "No se pudo cambiar el estado de la cuenta."));
     } finally {
       setProcesando(false);
     }
@@ -167,11 +185,34 @@ export function GestionCuentasView() {
         ? <RecuperarClave revision={revision} onRestablecer={usuario => setAccion({ tipo: "restablecer", usuario })} />
         : <CuentasSistema revision={revision} onActualizar={actualizarDatos}
             onRestablecer={usuario => setAccion({ tipo: "restablecer", usuario })}
-            onEstado={(usuario, estado) => setAccion({ tipo: "estado", usuario, estado })} />}
+            onEstado={(usuario, estado) => setAccion({ tipo: "estado", usuario, estado })}
+            onEliminar={usuario => setAccion({ tipo: "eliminar", usuario })} />}
     </div>
 
     {accion && <ConfirmarAccion accion={accion} procesando={procesando}
       onClose={() => { if (!procesando) setAccion(null); }} onConfirmar={() => void ejecutarAccion()} />}
+    {enlaceCredencial && <Modal title="Enlace de acceso de un solo uso" onClose={() => setEnlaceCredencial(null)} size="md">
+      <div className="space-y-4">
+        <div className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-900">
+          La cuenta <strong>{enlaceCredencial.usuario}</strong> debe abrir este enlace para establecer una contraseña propia antes de iniciar sesión.
+        </div>
+        <div>
+          <label htmlFor="enlace-credencial" className="mb-1 block text-[10px] font-semibold uppercase tracking-widest text-gray-600">Enlace temporal</label>
+          <textarea id="enlace-credencial" readOnly rows={4} value={enlaceCredencial.enlace}
+            onFocus={evento => evento.currentTarget.select()}
+            className="w-full resize-none rounded-lg border border-gray-300 bg-[#F8FAFC] p-3 text-xs text-gray-700 outline-none focus:border-[#2E75B6] focus:ring-2 focus:ring-[#2E75B6]/20" />
+          <p className="mt-1.5 text-xs text-gray-500">Compártalo únicamente con el estudiante o su representante. El enlace vence y solo puede utilizarse una vez.</p>
+        </div>
+        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <Btn type="button" variant="secondary" onClick={() => setEnlaceCredencial(null)}>Cerrar</Btn>
+          <Btn type="button" onClick={() => {
+            void navigator.clipboard.writeText(enlaceCredencial.enlace)
+              .then(() => toast.success("Enlace copiado al portapapeles."))
+              .catch(() => toast.error("No se pudo copiar. Seleccione el enlace y cópielo manualmente."));
+          }}><Copy size={14} />Copiar enlace</Btn>
+        </div>
+      </div>
+    </Modal>}
   </div>;
 }
 
@@ -233,18 +274,18 @@ function RecuperarClave({ revision, onRestablecer }: {
           <div><dt className="text-xs text-gray-500">Cédula registrada</dt><dd className="text-gray-700">{usuario.cedulaEnmascarada ?? "No registrada"}</dd></div>
         </dl>
         {usuario.esCuentaActual && <p className="mt-3 text-xs font-medium text-amber-700">Esta es su cuenta. Use el cambio normal de contraseña.</p>}
-        {!usuario.cedulaEnmascarada && <p className="mt-3 text-xs text-[#C62828]">Esta cuenta no tiene una cédula registrada. No se puede generar la contraseña temporal.</p>}
-        <div className="mt-4 flex justify-end"><Btn type="button" size="sm" disabled={usuario.esCuentaActual || !usuario.cedulaEnmascarada} onClick={() => onRestablecer(usuario)}><KeyRound size={14} />Restablecer contraseña</Btn></div>
+        <div className="mt-4 flex justify-end"><Btn type="button" size="sm" disabled={usuario.esCuentaActual || usuario.roles.includes("SUPER_ADMIN")} onClick={() => onRestablecer(usuario)}><KeyRound size={14} />Enviar enlace de recuperación</Btn></div>
       </article>)}
     </div>}
   </section>;
 }
 
-function CuentasSistema({ revision, onActualizar, onRestablecer, onEstado }: {
+function CuentasSistema({ revision, onActualizar, onRestablecer, onEstado, onEliminar }: {
   revision: number;
   onActualizar: () => void;
   onRestablecer: (usuario: UsuarioCuentaSistema) => void;
   onEstado: (usuario: UsuarioCuentaSistema, estado: EstadoCuentaEditable) => void;
+  onEliminar: (usuario: UsuarioCuentaSistema) => void;
 }) {
   const [busqueda, setBusqueda] = useState("");
   const [consulta, setConsulta] = useState("");
@@ -313,13 +354,13 @@ function CuentasSistema({ revision, onActualizar, onRestablecer, onEstado }: {
           <RolesCuenta roles={usuario.roles} />
           <dl className="grid grid-cols-2 gap-2 text-xs"><div><dt className="text-gray-500">Último acceso</dt><dd className="text-gray-700">{fechaHora(usuario.ultimoAcceso)}</dd></div><div><dt className="text-gray-500">Cédula</dt><dd className="text-gray-700">{usuario.cedulaEnmascarada ?? "No registrada"}</dd></div></dl>
           <div className="flex flex-wrap items-center justify-between gap-2"><span className={`text-xs font-medium ${usuario.debeCambiarClave ? "text-amber-700" : "text-green-700"}`}>{usuario.debeCambiarClave ? "Cambio de clave pendiente" : "Clave actualizada"}</span>{usuario.esCuentaActual && <Badge v="info">Cuenta actual</Badge>}</div>
-          <AccionesCuenta usuario={usuario} onRestablecer={onRestablecer} onEstado={onEstado} />
+          <AccionesCuenta usuario={usuario} onRestablecer={onRestablecer} onEstado={onEstado} onEliminar={onEliminar} />
         </article>)}
       </div>
       <div className="hidden overflow-x-auto lg:block">
         <table className="w-full min-w-[1120px] text-left text-sm">
           <thead className="border-b border-gray-200 bg-[#F5F7FA] text-[10px] font-semibold uppercase tracking-widest text-gray-600"><tr><th className="px-4 py-3">Cuenta</th><th className="px-4 py-3">Rol</th><th className="px-4 py-3">Estado</th><th className="px-4 py-3">Último acceso</th><th className="px-4 py-3">Creación</th><th className="px-4 py-3">Seguridad</th><th className="px-4 py-3 text-right">Acciones</th></tr></thead>
-          <tbody className="divide-y divide-gray-100">{contenido.map(usuario => <tr key={usuario.idUsuario} className="hover:bg-gray-50"><td className="px-4 py-3"><p className="font-semibold text-[#1A1A1A]">{usuario.nombreCompleto}</p><p className="text-xs text-gray-500">{nombreUsuario(usuario)} · {usuario.email ?? "Sin correo"}</p><p className="mt-1 text-[11px] text-gray-400">Cédula: {usuario.cedulaEnmascarada ?? "no registrada"}</p></td><td className="px-4 py-3"><RolesCuenta roles={usuario.roles} /></td><td className="px-4 py-3"><div className="space-y-1"><EstadoCuenta estado={usuario.estado} />{usuario.esCuentaActual && <div><Badge v="info">Cuenta actual</Badge></div>}</div></td><td className="whitespace-nowrap px-4 py-3 text-xs text-gray-600">{fechaHora(usuario.ultimoAcceso)}</td><td className="whitespace-nowrap px-4 py-3 text-xs text-gray-600">{fechaHora(usuario.creadoEn)}</td><td className="px-4 py-3">{usuario.debeCambiarClave ? <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-700"><Clock size={13} />Cambio pendiente</span> : <span className="inline-flex items-center gap-1 text-xs font-medium text-[#2E7D32]"><CheckCircle2 size={13} />Clave actualizada</span>}</td><td className="px-4 py-3"><AccionesCuenta usuario={usuario} onRestablecer={onRestablecer} onEstado={onEstado} /></td></tr>)}</tbody>
+          <tbody className="divide-y divide-gray-100">{contenido.map(usuario => <tr key={usuario.idUsuario} className="hover:bg-gray-50"><td className="px-4 py-3"><p className="font-semibold text-[#1A1A1A]">{usuario.nombreCompleto}</p><p className="text-xs text-gray-500">{nombreUsuario(usuario)} · {usuario.email ?? "Sin correo"}</p><p className="mt-1 text-[11px] text-gray-400">Cédula: {usuario.cedulaEnmascarada ?? "no registrada"}</p></td><td className="px-4 py-3"><RolesCuenta roles={usuario.roles} /></td><td className="px-4 py-3"><div className="space-y-1"><EstadoCuenta estado={usuario.estado} />{usuario.esCuentaActual && <div><Badge v="info">Cuenta actual</Badge></div>}</div></td><td className="whitespace-nowrap px-4 py-3 text-xs text-gray-600">{fechaHora(usuario.ultimoAcceso)}</td><td className="whitespace-nowrap px-4 py-3 text-xs text-gray-600">{fechaHora(usuario.creadoEn)}</td><td className="px-4 py-3">{usuario.debeCambiarClave ? <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-700"><Clock size={13} />Cambio pendiente</span> : <span className="inline-flex items-center gap-1 text-xs font-medium text-[#2E7D32]"><CheckCircle2 size={13} />Clave actualizada</span>}</td><td className="px-4 py-3"><AccionesCuenta usuario={usuario} onRestablecer={onRestablecer} onEstado={onEstado} onEliminar={onEliminar} /></td></tr>)}</tbody>
         </table>
       </div>
       <div className="flex flex-col gap-3 border-t border-gray-200 bg-[#F8FAFC] px-4 py-3 text-xs text-gray-600 sm:flex-row sm:items-center sm:justify-between">
@@ -338,18 +379,20 @@ function ConfirmarAccion({ accion, procesando, onClose, onConfirmar }: {
 }) {
   const esRestablecimiento = accion.tipo === "restablecer";
   const habilitar = accion.tipo === "estado" && accion.estado === "ACTIVO";
-  const titulo = esRestablecimiento ? "Restablecer contraseña" : habilitar ? "Habilitar cuenta" : "Deshabilitar cuenta";
-  const sinCedula = esRestablecimiento && !accion.usuario.cedulaEnmascarada;
+  const esEliminacion = accion.tipo === "eliminar";
+  const titulo = esRestablecimiento ? "Restablecer contraseña" : esEliminacion ? "Eliminar cuenta" : habilitar ? "Habilitar cuenta" : "Deshabilitar cuenta";
   const bloqueadaPorCuentaPropia = accion.usuario.esCuentaActual;
 
   return <Modal title={titulo} onClose={onClose} size="md">
     <div className="space-y-4">
       <ResumenCuenta usuario={accion.usuario} />
-      {esRestablecimiento ? <>
-        {sinCedula
-          ? <div role="alert" className="flex gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-[#C62828]"><AlertCircle size={16} className="mt-0.5 flex-shrink-0" />Esta cuenta no tiene una cédula registrada. No se puede generar la contraseña temporal.</div>
-          : <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><p>La contraseña temporal se establecerá usando la cédula registrada y el usuario deberá cambiarla al iniciar sesión.</p><p className="mt-2 font-semibold">Las sesiones y tokens existentes serán cerrados.</p></div>}
-      </> : <div className={`rounded-lg border p-3 text-sm ${habilitar ? "border-green-200 bg-green-50 text-green-900" : "border-amber-200 bg-amber-50 text-amber-900"}`}>
+      {esRestablecimiento ? <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+        <p>Se enviará al correo de recuperación un enlace seguro, de un solo uso y con vencimiento corto. SAGAB no mostrará ni generará una contraseña temporal.</p>
+        <p className="mt-2 font-semibold">Las sesiones y enlaces anteriores quedarán revocados.</p>
+      </div> : esEliminacion ? <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900">
+        <p className="font-semibold">Esta acción no se puede deshacer desde la aplicación.</p>
+        <p className="mt-2">La cuenta perderá el acceso, desaparecerá del listado y se cerrarán todas sus sesiones. Los registros académicos y financieros históricos se conservarán.</p>
+      </div> : <div className={`rounded-lg border p-3 text-sm ${habilitar ? "border-green-200 bg-green-50 text-green-900" : "border-amber-200 bg-amber-50 text-amber-900"}`}>
         {habilitar
           ? "La cuenta recuperará el acceso con su contraseña vigente. Los intentos fallidos y bloqueos temporales serán limpiados."
           : "La cuenta no podrá iniciar sesión y sus sesiones y tokens existentes serán cerrados."}
@@ -357,10 +400,10 @@ function ConfirmarAccion({ accion, procesando, onClose, onConfirmar }: {
       {bloqueadaPorCuentaPropia && <div role="alert" className="flex gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-[#C62828]"><AlertCircle size={16} className="mt-0.5 flex-shrink-0" />No puede ejecutar esta acción sobre su propia cuenta desde este módulo.</div>}
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <Btn type="button" variant="secondary" disabled={procesando} onClick={onClose}>Cancelar</Btn>
-        <Btn type="button" variant={!esRestablecimiento && !habilitar ? "danger" : "primary"}
-          disabled={procesando || sinCedula || bloqueadaPorCuentaPropia} onClick={onConfirmar}>
-          {procesando ? <Loader2 size={14} className="animate-spin" /> : esRestablecimiento ? <KeyRound size={14} /> : habilitar ? <UserCheck size={14} /> : <UserX size={14} />}
-          {esRestablecimiento ? "Confirmar restablecimiento" : habilitar ? "Confirmar habilitación" : "Confirmar deshabilitación"}
+        <Btn type="button" variant={esEliminacion || (!esRestablecimiento && !habilitar) ? "danger" : "primary"}
+          disabled={procesando || bloqueadaPorCuentaPropia} onClick={onConfirmar}>
+          {procesando ? <Loader2 size={14} className="animate-spin" /> : esRestablecimiento ? <KeyRound size={14} /> : esEliminacion ? <Trash2 size={14} /> : habilitar ? <UserCheck size={14} /> : <UserX size={14} />}
+          {esRestablecimiento ? "Confirmar restablecimiento" : esEliminacion ? "Eliminar definitivamente" : habilitar ? "Confirmar habilitación" : "Confirmar deshabilitación"}
         </Btn>
       </div>
     </div>

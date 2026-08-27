@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "../../api/client";
 import { asignaciones as asignacionesApi, type AsignacionOpcion } from "../../api/sagab";
+import { EVENTO_CLASE_ACTIVA, guardarClaseActiva, leerClaseActiva } from "../contextoDocente";
 
 /**
  * Carga las asignaciones (materia+paralelo+período) del docente autenticado y preselecciona
@@ -8,10 +9,14 @@ import { asignaciones as asignacionesApi, type AsignacionOpcion } from "../../ap
  */
 export function useAsignaciones() {
   const [opciones, setOpciones] = useState<AsignacionOpcion[]>([]);
-  const [idAsignacion, setIdAsignacion] = useState<number | "">("");
+  const [idAsignacion, setIdAsignacionInterna] = useState<number | "">(() => leerClaseActiva() ?? "");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const solicitudActual = useRef(0);
+
+  const invalidarSolicitud = useCallback(() => {
+    solicitudActual.current++;
+  }, []);
 
   const recargar = useCallback(async () => {
     const solicitud = ++solicitudActual.current;
@@ -21,14 +26,17 @@ export function useAsignaciones() {
       const lista = await asignacionesApi.mias();
       if (solicitud !== solicitudActual.current) return;
       setOpciones(lista);
-      setIdAsignacion(actual => {
-        if (actual !== "" && lista.some(a => a.idAsignacion === actual)) return actual;
-        return lista.find(a => a.periodoActivo)?.idAsignacion ?? lista[0]?.idAsignacion ?? "";
-      });
+      const guardada = leerClaseActiva();
+      const resuelta: number | "" = guardada != null && lista.some(a => a.idAsignacion === guardada)
+        ? guardada
+        : lista.find(a => a.periodoActivo)?.idAsignacion ?? lista[0]?.idAsignacion ?? "";
+      setIdAsignacionInterna(resuelta);
+      const resueltaNumero = typeof resuelta === "number" ? resuelta : null;
+      if (resueltaNumero !== guardada) guardarClaseActiva(resueltaNumero);
     } catch (e) {
       if (solicitud !== solicitudActual.current) return;
       setOpciones([]);
-      setIdAsignacion("");
+      setIdAsignacionInterna("");
       setError(e instanceof ApiError ? e.message : "No se pudieron cargar sus asignaciones.");
     } finally {
       if (solicitud === solicitudActual.current) setLoading(false);
@@ -37,8 +45,22 @@ export function useAsignaciones() {
 
   useEffect(() => {
     void recargar();
-    return () => { solicitudActual.current++; };
-  }, [recargar]);
+    return invalidarSolicitud;
+  }, [invalidarSolicitud, recargar]);
+
+  useEffect(() => {
+    const sincronizar = (evento: Event) => {
+      const id = (evento as CustomEvent<number | null>).detail;
+      setIdAsignacionInterna(id ?? "");
+    };
+    window.addEventListener(EVENTO_CLASE_ACTIVA, sincronizar);
+    return () => window.removeEventListener(EVENTO_CLASE_ACTIVA, sincronizar);
+  }, []);
+
+  const setIdAsignacion = useCallback((id: number | "") => {
+    setIdAsignacionInterna(id);
+    guardarClaseActiva(id === "" ? null : id);
+  }, []);
 
   const asignacion = opciones.find(a => a.idAsignacion === idAsignacion);
 

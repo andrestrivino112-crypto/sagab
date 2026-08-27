@@ -2,6 +2,8 @@ package ec.edu.bellini.sagab.service;
 
 import ec.edu.bellini.sagab.dto.TareaDtos;
 import ec.edu.bellini.sagab.model.AsignacionDocente;
+import ec.edu.bellini.sagab.model.EntregaTarea;
+import ec.edu.bellini.sagab.model.Estudiante;
 import ec.edu.bellini.sagab.model.Materia;
 import ec.edu.bellini.sagab.model.Paralelo;
 import ec.edu.bellini.sagab.model.Tarea;
@@ -15,6 +17,7 @@ import ec.edu.bellini.sagab.repository.UsuarioRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.core.Authentication;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
@@ -27,6 +30,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -85,6 +90,70 @@ class TareaServiceTest {
         assertEquals("Matemáticas", resultado.materia());
     }
 
+    @Test
+    void entregaYaEnviadaNoPermiteReemplazarArchivoAunqueLaFechaSigaAbierta() {
+        Fixture f = new Fixture();
+        Estudiante estudiante = new Estudiante();
+        estudiante.setId(12L);
+        Tarea tarea = new Tarea();
+        tarea.setId(33L);
+        tarea.setFechaLimite(OffsetDateTime.now().plusDays(2));
+        EntregaTarea entrega = new EntregaTarea();
+        entrega.setTarea(tarea);
+        entrega.setEstudiante(estudiante);
+        entrega.setEstado(EntregaTarea.EstadoEntrega.ENTREGADO);
+        entrega.setArchivoUrl("deberes/33/12/original.pdf");
+        entrega.setFechaEntrega(OffsetDateTime.now().minusMinutes(5));
+        MultipartFile reemplazo = mock(MultipartFile.class);
+
+        when(f.estudianteService.esPropio(12L, f.auth)).thenReturn(true);
+        when(f.entregas.findByTareaIdAndEstudianteIdForUpdate(33L, 12L))
+                .thenReturn(Optional.of(entrega));
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> f.service.subirEntrega(33L, 12L, reemplazo, f.auth));
+
+        assertTrue(error.getMessage().contains("ya fue enviado"));
+        verifyNoInteractions(f.validacion, f.storage);
+    }
+
+    @Test
+    void noPermiteMoverDeParcialUnaTareaConEntregasIniciadas() {
+        Fixture f = new Fixture();
+        Tarea tarea = new Tarea();
+        tarea.setId(33L);
+        tarea.setParcial((short) 1);
+        EntregaTarea entrega = new EntregaTarea();
+        entrega.setEstado(EntregaTarea.EstadoEntrega.ENTREGADO);
+        when(f.tareas.findById(33L)).thenReturn(Optional.of(tarea));
+        when(f.entregas.findByTareaId(33L)).thenReturn(List.of(entrega));
+        var req = new TareaDtos.EditarTareaRequest(
+                "Título", null, OffsetDateTime.now().plusDays(1), (short) 2,
+                new BigDecimal("10.00"));
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> f.service.editar(33L, req, f.auth));
+
+        assertTrue(error.getMessage().contains("cambiar el parcial"));
+        verify(f.tareas, never()).save(any());
+    }
+
+    @Test
+    void revisarTomaLockPesimistaAntesDeEvaluarElEstado() {
+        Fixture f = new Fixture();
+        EntregaTarea pendiente = new EntregaTarea();
+        pendiente.setEstado(EntregaTarea.EstadoEntrega.PENDIENTE);
+        Tarea tarea = new Tarea();
+        pendiente.setTarea(tarea);
+        when(f.entregas.findByIdForUpdate(44L)).thenReturn(Optional.of(pendiente));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> f.service.revisar(44L, new TareaDtos.RevisarEntregaRequest(null, null), f.auth));
+
+        verify(f.entregas).findByIdForUpdate(44L);
+        verify(f.entregas, never()).findById(44L);
+    }
+
     private static TareaDtos.CrearTareaRequest crear(OffsetDateTime limite, BigDecimal puntaje) {
         return new TareaDtos.CrearTareaRequest(5L, "Título", "Descripción", limite, (short) 1, puntaje);
     }
@@ -114,9 +183,12 @@ class TareaServiceTest {
         final AsignacionDocenteService asignacionService = mock(AsignacionDocenteService.class);
         final StorageService storage = mock(StorageService.class);
         final FileValidationService validacion = mock(FileValidationService.class);
+        final CalificacionService calificacionService = mock(CalificacionService.class);
+        final NotificacionService notificacionService = mock(NotificacionService.class);
         final Authentication auth = mock(Authentication.class);
         final TareaService service = new TareaService(tareas, entregas, adjuntos, asignaciones,
-                estudiantes, usuarios, estudianteService, asignacionService, storage, validacion, 20);
+                estudiantes, usuarios, estudianteService, asignacionService, storage, validacion,
+                calificacionService, notificacionService, 20);
 
         Fixture() {
             when(auth.getName()).thenReturn("docente@example.com");

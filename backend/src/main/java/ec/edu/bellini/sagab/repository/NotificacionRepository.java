@@ -11,8 +11,8 @@ import java.time.OffsetDateTime;
 import java.util.List;
 
 public interface NotificacionRepository extends JpaRepository<Notificacion, Long> {
-    /** Acotada con Pageable: un historial de años de notificaciones no debe devolver todo de golpe. */
-    List<Notificacion> findByIdDestinatarioOrderByCreadoEnDesc(Long idDestinatario, Pageable pageable);
+    /** La bandeja de Inicio contiene únicamente pendientes; las leídas dejan de aparecer. */
+    List<Notificacion> findByIdDestinatarioAndLeidoEnIsNullOrderByCreadoEnDesc(Long idDestinatario, Pageable pageable);
 
     /** Igual que MensajeDestinatarioRepository.marcarLeido: la restricción de propiedad va en el WHERE. */
     @Modifying

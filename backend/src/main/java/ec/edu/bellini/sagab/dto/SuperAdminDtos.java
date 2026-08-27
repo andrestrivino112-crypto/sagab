@@ -6,7 +6,8 @@ import jakarta.validation.constraints.Pattern;
 import java.time.OffsetDateTime;
 import java.util.List;
 
-/** Contratos exclusivos de gestión de cuentas. Ninguno incluye hash, cédula completa ni token. */
+/** Contratos exclusivos de gestión de cuentas. Nunca incluyen hash ni cédula completa; el enlace
+ * de un solo uso solo aparece en modo ADMIN_LINK y la respuesta se sirve con no-store. */
 public class SuperAdminDtos {
 
     public record UsuarioCuenta(
@@ -34,4 +35,7 @@ public class SuperAdminDtos {
             @Pattern(regexp = "ACTIVO|INACTIVO",
                     message = "estado debe ser ACTIVO o INACTIVO")
             String estado) {}
+
+    /** En ADMIN_LINK/BOTH el enlace se muestra una sola vez; en EMAIL permanece nulo. */
+    public record CredencialEmitidaResponse(String canal, String enlaceCredencial) {}
 }

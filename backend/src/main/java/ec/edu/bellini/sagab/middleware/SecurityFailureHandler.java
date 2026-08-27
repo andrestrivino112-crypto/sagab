@@ -2,6 +2,7 @@ package ec.edu.bellini.sagab.middleware;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import ec.edu.bellini.sagab.service.EventoSeguridadService;
+import ec.edu.bellini.sagab.web.ClientIpResolver;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -28,10 +29,13 @@ public class SecurityFailureHandler implements AuthenticationEntryPoint, AccessD
 
     private final EventoSeguridadService eventos;
     private final ObjectMapper objectMapper;
+    private final ClientIpResolver clientIpResolver;
 
-    public SecurityFailureHandler(EventoSeguridadService eventos, ObjectMapper objectMapper) {
+    public SecurityFailureHandler(EventoSeguridadService eventos, ObjectMapper objectMapper,
+                                  ClientIpResolver clientIpResolver) {
         this.eventos = eventos;
         this.objectMapper = objectMapper;
+        this.clientIpResolver = clientIpResolver;
     }
 
     @Override
@@ -49,7 +53,7 @@ public class SecurityFailureHandler implements AuthenticationEntryPoint, AccessD
         String actor = auth == null || auth.getName() == null ? "anonimo" : auth.getName();
         try {
             eventos.accesoDenegado(actor, "Acceso denegado a un recurso protegido",
-                    request.getRemoteAddr(), request.getHeader("User-Agent"));
+                    clientIpResolver.resolver(request), request.getHeader("User-Agent"));
         } catch (RuntimeException auditError) {
             log.warn("No se pudo auditar un acceso denegado a {}", request.getRequestURI());
         }

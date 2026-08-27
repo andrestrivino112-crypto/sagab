@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 
-/** Alta y listado de cuentas de personal (DOCENTE, DECE, AUDITOR) — exclusivo de ADMIN. */
+/** Alta y listado de cuentas de Secretaría y Docente — exclusivo de ADMIN/SUPER_ADMIN. */
 @RestController
 @RequestMapping("/api/personal")
 @PreAuthorize("hasAnyRole('ADMIN','SUPER_ADMIN')")

@@ -186,8 +186,7 @@ public class PapeletaPdfService {
         agregarDato(datos, "Paralelo", est.getParalelo() != null ? est.getParalelo().getSeccion() : "—");
         agregarDato(datos, "Período", periodo.getNombre());
         agregarDato(datos, "Año lectivo", periodo.getAnioLectivo());
-        agregarDato(datos, "Representante",
-                est.getRepresentante() != null ? est.getRepresentante().getUsuario().nombreCompleto() : "—");
+        agregarDato(datos, "Representante", nombreRepresentante(est));
         agregarDato(datos, "Emitido", java.time.LocalDate.now().format(FECHA));
 
         PdfPTable envoltorio = new PdfPTable(1);
@@ -342,5 +341,15 @@ public class PapeletaPdfService {
             if (!palabra.isBlank() && Character.isUpperCase(palabra.charAt(0))) sb.append(palabra.charAt(0));
         }
         return sb.length() > 4 ? sb.substring(0, 4) : sb.toString();
+    }
+
+    private String nombreRepresentante(Estudiante estudiante) {
+        String directo = ((estudiante.getRepresentanteNombres() != null ? estudiante.getRepresentanteNombres() : "")
+                + " " + (estudiante.getRepresentanteApellidos() != null ? estudiante.getRepresentanteApellidos() : "")).trim();
+        if (!directo.isBlank()) return directo;
+        if (estudiante.getRepresentante() != null && estudiante.getRepresentante().getUsuario() != null) {
+            return estudiante.getRepresentante().getUsuario().nombreCompleto();
+        }
+        return "—";
     }
 }

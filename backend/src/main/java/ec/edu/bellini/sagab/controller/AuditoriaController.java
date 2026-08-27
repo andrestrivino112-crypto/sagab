@@ -2,7 +2,12 @@ package ec.edu.bellini.sagab.controller;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
+
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Size;
 
 import java.util.List;
 import java.util.Map;
@@ -14,6 +19,7 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/auditoria")
 @PreAuthorize("hasAnyRole('AUDITOR','ADMIN','SUPER_ADMIN')")
+@Validated
 public class AuditoriaController {
 
     private final JdbcTemplate jdbc;
@@ -23,10 +29,10 @@ public class AuditoriaController {
     /** Historial de cambios de datos, con filtros opcionales y paginación. */
     @GetMapping("/cambios")
     public List<Map<String, Object>> cambios(
-            @RequestParam(required = false) String tabla,
-            @RequestParam(required = false) String usuario,
-            @RequestParam(defaultValue = "0") int pagina,
-            @RequestParam(defaultValue = "50") int tamano) {
+            @RequestParam(required = false) @Size(max = 80) String tabla,
+            @RequestParam(required = false) @Size(max = 150) String usuario,
+            @RequestParam(defaultValue = "0") @Min(0) @Max(100000) int pagina,
+            @RequestParam(defaultValue = "50") @Min(1) @Max(200) int tamano) {
         int limite = Math.min(Math.max(tamano, 1), 200);
         return jdbc.queryForList("""
                 SELECT id_registro, ejecutado_en, usuario_app, operacion::text,
@@ -49,8 +55,8 @@ public class AuditoriaController {
     /** Eventos de seguridad: logins, fallos, exportaciones. */
     @GetMapping("/eventos")
     public List<Map<String, Object>> eventos(
-            @RequestParam(defaultValue = "0") int pagina,
-            @RequestParam(defaultValue = "50") int tamano) {
+            @RequestParam(defaultValue = "0") @Min(0) @Max(100000) int pagina,
+            @RequestParam(defaultValue = "50") @Min(1) @Max(200) int tamano) {
         int limite = Math.min(Math.max(tamano, 1), 200);
         return jdbc.queryForList("""
                 SELECT id_evento, ejecutado_en, operacion::text, usuario_app,
@@ -63,7 +69,9 @@ public class AuditoriaController {
 
     /** Trazabilidad completa de una fila específica (p.ej. una calificación). */
     @GetMapping("/historial/{tabla}/{idFila}")
-    public List<Map<String, Object>> historialFila(@PathVariable String tabla, @PathVariable String idFila) {
+    public List<Map<String, Object>> historialFila(
+            @PathVariable @Size(min = 1, max = 80) String tabla,
+            @PathVariable @Size(min = 1, max = 120) String idFila) {
         return jdbc.queryForList("""
                 SELECT ejecutado_en, usuario_app, operacion::text,
                        columnas_modificadas,

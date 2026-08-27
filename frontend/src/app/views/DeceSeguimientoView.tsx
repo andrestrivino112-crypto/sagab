@@ -85,7 +85,7 @@ export function DeceSeguimientoView() {
   return (
     <div>
       <TopBar title="Estudiantes en seguimiento" subtitle="Consejería DECE · expedientes, evolución y comunicación personalizada" />
-      <div className="space-y-5 p-6">
+      <div className="space-y-5 p-4 sm:p-6">
         <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
           <div className="mb-4 flex items-start gap-3">
             <span className="rounded-lg bg-[#EAF2FB] p-2 text-[#2E75B6]"><UserRoundSearch size={18} aria-hidden="true" /></span>
@@ -106,7 +106,7 @@ export function DeceSeguimientoView() {
 
         <section>
           <div className="mb-3 flex flex-wrap items-end gap-3 rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
-            <div className="min-w-[240px] flex-1"><label className="mb-1 block text-[10px] font-semibold uppercase tracking-widest text-gray-600">Buscar en seguimiento</label><input value={filtro} onChange={e => setFiltro(e.target.value)} onKeyDown={e => e.key === "Enter" && void cargar()} placeholder="Nombre, código o cédula" className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-[#2E75B6]" /></div>
+            <div className="min-w-0 flex-1 sm:min-w-[240px]"><label className="mb-1 block text-[10px] font-semibold uppercase tracking-widest text-gray-600">Buscar en seguimiento</label><input value={filtro} onChange={e => setFiltro(e.target.value)} onKeyDown={e => e.key === "Enter" && void cargar()} placeholder="Nombre, código o cédula" className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-[#2E75B6]" /></div>
             <div><label className="mb-1 block text-[10px] font-semibold uppercase tracking-widest text-gray-600">Estado</label><select value={estadoFiltro} onChange={e => setEstadoFiltro(e.target.value as EstadoSeguimientoDece | "")} className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm"><option value="">Todos</option>{ESTADOS.filter(e => e !== "ARCHIVADO").map(e => <option key={e} value={e}>{ESTADO[e].label}</option>)}</select></div>
             <Btn onClick={() => void cargar()} disabled={loading}>{loading ? <Loader2 size={14} className="animate-spin" /> : <Search size={14} />}Filtrar</Btn>
           </div>

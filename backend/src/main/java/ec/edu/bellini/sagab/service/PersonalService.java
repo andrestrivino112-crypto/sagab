@@ -9,7 +9,6 @@ import ec.edu.bellini.sagab.repository.RolRepository;
 import ec.edu.bellini.sagab.repository.UsuarioRepository;
 import ec.edu.bellini.sagab.utils.CedulaEcuatoriana;
 import ec.edu.bellini.sagab.utils.UsernameGenerator;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,33 +18,29 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Alta de cuentas de personal (no familia) por un ADMIN: DOCENTE, DECE, AUDITOR — mismo mecanismo
- * de cuenta que MatriculaService usa para el representante (username generado, contraseña
- * temporal basada en la cédula registrada y nunca devuelta, debe_cambiar_clave=true). ADMIN/REPRESENTANTE/
- * ESTUDIANTE quedan fuera a propósito: tienen sus propios flujos (matrícula) o son demasiado
- * sensibles para un alta genérica sin controles adicionales.
+ * Alta de cuentas de Secretaría (rol ADMIN) y Docente mediante invitación de un solo uso.
  */
 @Service
 public class PersonalService {
 
-    private static final List<String> ROLES_PERSONAL = List.of("DOCENTE", "DECE", "AUDITOR");
+    private static final List<String> ROLES_PERSONAL = List.of("ADMIN", "DOCENTE");
     private final UsuarioRepository usuarios;
     private final RolRepository roles;
     private final DocenteRepository docentes;
-    private final PasswordEncoder encoder;
+    private final TokenCredencialService credenciales;
 
     public PersonalService(UsuarioRepository usuarios, RolRepository roles, DocenteRepository docentes,
-                           PasswordEncoder encoder) {
+                           TokenCredencialService credenciales) {
         this.usuarios = usuarios;
         this.roles = roles;
         this.docentes = docentes;
-        this.encoder = encoder;
+        this.credenciales = credenciales;
     }
 
     @Transactional
     public PersonalDtos.PersonalResponse crear(PersonalDtos.CrearPersonalRequest req) {
         if (!ROLES_PERSONAL.contains(req.rol())) {
-            throw new IllegalArgumentException("rol debe ser DOCENTE, DECE o AUDITOR");
+            throw new IllegalArgumentException("rol debe ser ADMIN o DOCENTE");
         }
         if (!CedulaEcuatoriana.esValida(req.cedula())) {
             throw new IllegalArgumentException("Cédula inválida");
@@ -68,12 +63,13 @@ public class PersonalService {
         u.setApellidos(req.apellidos().trim());
         u.setCedula(req.cedula());
         u.setTelefono(req.telefono());
-        u.setHashPassword(encoder.encode(req.cedula()));
+        u.setHashPassword(credenciales.generarHashNoUtilizable());
         u.setDebeCambiarClave(true);
+        u.setEstado(Usuario.EstadoUsuario.INACTIVO);
         Set<Rol> rolesNuevos = new HashSet<>();
         rolesNuevos.add(rol);
         u.setRoles(rolesNuevos);
-        u = usuarios.save(u);
+        u = usuarios.saveAndFlush(u);
 
         if ("DOCENTE".equals(req.rol())) {
             Docente d = new Docente();
@@ -82,6 +78,8 @@ public class PersonalService {
             d.setFechaIngreso(LocalDate.now());
             docentes.save(d);
         }
+
+        credenciales.emitirActivacion(u, email, null);
 
         return new PersonalDtos.PersonalResponse(u.getId(), u.nombreCompleto(), u.getUsername(), u.getEmail(),
                 req.rol());

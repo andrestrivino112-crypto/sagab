@@ -1,0 +1,17 @@
+[flyway]
+locations = ["filesystem:database/migrations"]
+schemas = ["sagab", "auditoria"]
+defaultSchema = "sagab"
+table = "flyway_schema_history"
+baselineOnMigrate = false
+createSchemas = false
+baselineVersion = "36"
+baselineDescription = "legacy verificado 01-36"
+cleanDisabled = true
+outOfOrder = false
+validateOnMigrate = true
+validateMigrationNaming = true
+connectRetries = 10
+
+# URL, usuario y password se inyectan desde el gestor de secretos del entorno.
+# Nunca agregarlos a este archivo ni al repositorio.
