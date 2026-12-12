@@ -15,14 +15,14 @@ import static org.mockito.Mockito.*;
 class ImportacionMatriculaServiceTest {
     private static final String CABECERA = String.join(",", MatriculaCsvParser.CABECERA);
 
-    private final MatriculaService matriculas = mock(MatriculaService.class);
+    private final AltaMatriculas matriculas = mock(AltaMatriculas.class);
     private final ImportacionMatriculaService service = new ImportacionMatriculaService(
             new MatriculaCsvParser(), matriculas, Validation.buildDefaultValidatorFactory().getValidator());
 
     private static String fila(String cedula) {
         return "Alumno Uno,Ficticio Prueba," + cedula + ",2011-01-15,M,1° BGU,A,2026-2027,,Calle Ficticia 1,,,,"
                 + "Representante Demo,Ficticio Prueba,1700001017,Madre,representante@example.com,0990000001,"
-                + "Contacto Demo,cedula_est|partida|foto|conducta";
+                + "Contacto Demo 0990000001,cedula_est|partida|foto|conducta";
     }
 
     private static MockMultipartFile csv(String contenido) {
@@ -35,7 +35,7 @@ class ImportacionMatriculaServiceTest {
 
     @Test
     void matriculaCadaFilaYConvierteOpcionalesVaciosEnNull() {
-        when(matriculas.crear(any())).thenAnswer(i -> {
+        when(matriculas.crear(any(), any())).thenAnswer(i -> {
             MatriculaRequest r = i.getArgument(0);
             assertNull(r.telefonoEstudiante());
             assertNull(r.tipoSangre());
@@ -48,7 +48,7 @@ class ImportacionMatriculaServiceTest {
 
     @Test
     void aceptaPuntoYComaBomYLineasVaciasDeHojaDeCalculo() {
-        when(matriculas.crear(any())).thenReturn(creada());
+        when(matriculas.crear(any(), any())).thenReturn(creada());
         String contenido = "﻿" + (CABECERA + "\n" + fila("1700000019") + "\n").replace(',', ';') + ";;;;\n";
         assertEquals(1, service.importar(csv(contenido)).total());
     }
@@ -72,7 +72,7 @@ class ImportacionMatriculaServiceTest {
 
     @Test
     void propagaElRechazoDeNegocioConElNumeroDeFilaParaRevertirTodo() {
-        when(matriculas.crear(any())).thenReturn(creada())
+        when(matriculas.crear(any(), any())).thenReturn(creada())
                 .thenThrow(new IllegalArgumentException("El paralelo seleccionado no existe"));
         var error = assertThrows(IllegalArgumentException.class,
                 () -> service.importar(csv(CABECERA + "\n" + fila("1700000019") + "\n" + fila("1700000027") + "\n")));

@@ -3,6 +3,8 @@ package ec.edu.bellini.sagab.modules.students.service;
 import ec.edu.bellini.sagab.modules.students.dto.request.MatriculaRequests.MatriculaRequest;
 import ec.edu.bellini.sagab.modules.students.dto.response.MatriculaResponses.ImportacionResponse;
 import ec.edu.bellini.sagab.modules.students.dto.response.MatriculaResponses.MatriculaResponse;
+import ec.edu.bellini.sagab.modules.students.entity.OrigenMatricula;
+import ec.edu.bellini.sagab.shared.exception.DuplicadoException;
 import jakarta.validation.Validator;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,19 +28,20 @@ public class ImportacionMatriculaService implements ImportacionMatriculas {
     private static final int MAX_ERRORES = 10;
 
     private final MatriculaCsvParser parser;
-    private final MatriculaService matriculas;
+    private final AltaMatriculas matriculas;
     private final Validator validator;
 
-    public ImportacionMatriculaService(MatriculaCsvParser parser, MatriculaService matriculas, Validator validator) {
+    public ImportacionMatriculaService(MatriculaCsvParser parser, AltaMatriculas matriculas, Validator validator) {
         this.parser = parser;
         this.matriculas = matriculas;
         this.validator = validator;
     }
 
+    @Override
     @Transactional
     public ImportacionResponse importar(MultipartFile archivo) {
         // La fila 1 del archivo es la cabecera.
-        return matricular(parser.parse(leer(archivo)), "Fila", 2);
+        return matricular(parser.parse(leer(archivo)), "Fila", 2, OrigenMatricula.CSV);
     }
 
     @Override
@@ -48,18 +51,23 @@ public class ImportacionMatriculaService implements ImportacionMatriculas {
             throw new IllegalArgumentException(
                     "Envíe entre 1 y " + MatriculaCsvParser.MAX_FILAS + " estudiantes.");
         }
-        return matricular(estudiantes, "Estudiante", 1);
+        return matricular(estudiantes, "Estudiante", 1, OrigenMatricula.SOAP_EXTERNO);
     }
 
-    private ImportacionResponse matricular(List<MatriculaRequest> filas, String etiqueta, int primero) {
+    private ImportacionResponse matricular(List<MatriculaRequest> filas, String etiqueta, int primero,
+                                           OrigenMatricula origen) {
         validar(filas, etiqueta, primero);
         List<MatriculaResponse> creadas = new ArrayList<>();
         for (int i = 0; i < filas.size(); i++) {
             try {
-                creadas.add(matriculas.crear(filas.get(i)));
+                creadas.add(matriculas.crear(filas.get(i), origen));
             } catch (IllegalArgumentException e) {
-                throw new IllegalArgumentException(etiqueta + " " + (i + primero) + ": " + e.getMessage()
-                        + ". No se guardó ninguna matrícula.");
+                String mensaje = etiqueta + " " + (i + primero) + ": " + e.getMessage()
+                        + ". No se guardó ninguna matrícula.";
+                if (e instanceof DuplicadoException duplicado) {
+                    throw new DuplicadoException(duplicado.campo(), mensaje);
+                }
+                throw new IllegalArgumentException(mensaje);
             }
         }
         return new ImportacionResponse(creadas.size(), List.copyOf(creadas));

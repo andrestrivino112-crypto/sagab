@@ -1,5 +1,7 @@
 package ec.edu.bellini.sagab.modules.payments.entity;
 
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
@@ -13,6 +15,7 @@ import java.math.BigDecimal;
 @Getter @Setter
 public class Rubro {
     @Id
+    @JdbcTypeCode(SqlTypes.BIGINT) // BIGINT IDENTITY en la base (V48)
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "id_rubro")
     private Integer id;

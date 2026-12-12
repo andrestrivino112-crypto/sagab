@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 @RestController
-@RequestMapping("/api/paralelos")
+@RequestMapping("/api/v1/paralelos")
 public class ParaleloController {
 
     private final ParaleloService service;

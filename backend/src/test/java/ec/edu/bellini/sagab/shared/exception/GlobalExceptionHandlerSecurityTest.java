@@ -18,6 +18,6 @@ class GlobalExceptionHandlerSecurityTest {
         var respuesta = handler.bloqueada(new LockedException("Cuenta INACTIVO"));
 
         assertEquals(401, respuesta.getStatusCode().value());
-        assertEquals("Credenciales inválidas", respuesta.getBody().get("mensaje"));
+        assertEquals("Credenciales inválidas", respuesta.getBody().mensaje());
     }
 }

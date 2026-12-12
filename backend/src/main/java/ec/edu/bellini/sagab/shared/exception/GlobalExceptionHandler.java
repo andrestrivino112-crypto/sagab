@@ -25,7 +25,7 @@ import org.springframework.web.multipart.support.MissingServletRequestPartExcept
 
 import jakarta.validation.ConstraintViolationException;
 
-import java.time.OffsetDateTime;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.NoSuchElementException;
 
@@ -48,19 +48,19 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(BadCredentialsException.class)
-    public ResponseEntity<Map<String, Object>> credenciales(BadCredentialsException e) {
+    public ResponseEntity<ApiError> credenciales(BadCredentialsException e) {
         return error(HttpStatus.UNAUTHORIZED, "Credenciales inválidas");
     }
 
     @ExceptionHandler(LockedException.class)
-    public ResponseEntity<Map<String, Object>> bloqueada(LockedException e) {
+    public ResponseEntity<ApiError> bloqueada(LockedException e) {
         // No distinguir una cuenta inexistente de una inactiva o temporalmente bloqueada:
         // una respuesta/estado diferente permitiría enumerar usernames válidos desde el login.
         return error(HttpStatus.UNAUTHORIZED, "Credenciales inválidas");
     }
 
     @ExceptionHandler(AccessDeniedException.class)
-    public ResponseEntity<Map<String, Object>> denegado(AccessDeniedException e,
+    public ResponseEntity<ApiError> denegado(AccessDeniedException e,
                                                         HttpServletRequest request) {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         String actor = auth == null || auth.getName() == null ? "anonimo" : auth.getName();
@@ -76,16 +76,25 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<Map<String, Object>> validacion(MethodArgumentNotValidException e) {
-        String detalle = e.getBindingResult().getFieldErrors().stream()
-                .map(f -> f.getField() + ": " + f.getDefaultMessage())
+    public ResponseEntity<ApiError> validacion(MethodArgumentNotValidException e) {
+        Map<String, String> porCampo = new LinkedHashMap<>();
+        e.getBindingResult().getFieldErrors()
+                .forEach(f -> porCampo.putIfAbsent(f.getField(), f.getDefaultMessage()));
+        String detalle = porCampo.entrySet().stream()
+                .map(c -> c.getKey() + ": " + c.getValue())
                 .findFirst().orElse("Datos inválidos");
-        return error(HttpStatus.BAD_REQUEST, detalle);
+        return error(HttpStatus.BAD_REQUEST, detalle, porCampo);
+    }
+
+    @ExceptionHandler(ReglaNegocioException.class)
+    public ResponseEntity<ApiError> regla(ReglaNegocioException e) {
+        return error(e instanceof DuplicadoException ? HttpStatus.CONFLICT : HttpStatus.BAD_REQUEST,
+                e.getMessage(), Map.of(e.campo(), e.getMessage()));
     }
 
     /** @Validated en parámetros sueltos (@RequestParam/@PathVariable), a diferencia de @Valid @RequestBody. */
     @ExceptionHandler(ConstraintViolationException.class)
-    public ResponseEntity<Map<String, Object>> validacionParametro(ConstraintViolationException e) {
+    public ResponseEntity<ApiError> validacionParametro(ConstraintViolationException e) {
         String detalle = e.getConstraintViolations().stream()
                 .findFirst()
                 .map(v -> v.getPropertyPath() + ": " + v.getMessage())
@@ -94,49 +103,50 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
-    public ResponseEntity<Map<String, Object>> cuerpoInvalido(HttpMessageNotReadableException e) {
+    public ResponseEntity<ApiError> cuerpoInvalido(HttpMessageNotReadableException e) {
         return error(HttpStatus.BAD_REQUEST, "El cuerpo de la solicitud no es válido");
     }
 
     /** Parámetros multipart/RequestParam ausentes o con un tipo/enum/fecha que no se puede convertir. */
     @ExceptionHandler({MethodArgumentTypeMismatchException.class,
             MissingServletRequestParameterException.class, MissingServletRequestPartException.class})
-    public ResponseEntity<Map<String, Object>> parametroSolicitudInvalido(Exception e) {
+    public ResponseEntity<ApiError> parametroSolicitudInvalido(Exception e) {
         return error(HttpStatus.BAD_REQUEST, "Falta un parámetro requerido o su formato no es válido");
     }
 
     /** Archivo más grande que spring.servlet.multipart.max-file-size — se dispara antes de llegar a FileValidationService. */
     @ExceptionHandler(MaxUploadSizeExceededException.class)
-    public ResponseEntity<Map<String, Object>> archivoDemasiadoGrande(MaxUploadSizeExceededException e) {
+    public ResponseEntity<ApiError> archivoDemasiadoGrande(MaxUploadSizeExceededException e) {
         return error(HttpStatus.PAYLOAD_TOO_LARGE, "El archivo supera el tamaño máximo permitido.");
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
-    public ResponseEntity<Map<String, Object>> argumento(IllegalArgumentException e) {
+    public ResponseEntity<ApiError> argumento(IllegalArgumentException e) {
         return error(HttpStatus.BAD_REQUEST, e.getMessage());
     }
 
     @ExceptionHandler(NoSuchElementException.class)
-    public ResponseEntity<Map<String, Object>> noEncontrado(NoSuchElementException e) {
+    public ResponseEntity<ApiError> noEncontrado(NoSuchElementException e) {
         return error(HttpStatus.NOT_FOUND, e.getMessage() != null ? e.getMessage() : "El registro solicitado no existe");
     }
 
     @ExceptionHandler(DataIntegrityViolationException.class)
-    public ResponseEntity<Map<String, Object>> integridad(DataIntegrityViolationException e) {
+    public ResponseEntity<ApiError> integridad(DataIntegrityViolationException e) {
         log.warn("Violación de integridad de datos ({})", e.getClass().getSimpleName());
         return error(HttpStatus.CONFLICT, "La operación viola una restricción de datos (registro duplicado o referenciado)");
     }
 
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<Map<String, Object>> general(Exception e) {
+    public ResponseEntity<ApiError> general(Exception e) {
         log.error("Error no controlado procesando la solicitud", e);
         return error(HttpStatus.INTERNAL_SERVER_ERROR, "Error interno. Contacte al administrador.");
     }
 
-    private ResponseEntity<Map<String, Object>> error(HttpStatus status, String mensaje) {
-        return ResponseEntity.status(status).body(Map.of(
-                "timestamp", OffsetDateTime.now().toString(),
-                "status", status.value(),
-                "mensaje", mensaje));
+    private ResponseEntity<ApiError> error(HttpStatus status, String mensaje) {
+        return error(status, mensaje, Map.of());
+    }
+
+    private ResponseEntity<ApiError> error(HttpStatus status, String mensaje, Map<String, String> errores) {
+        return ResponseEntity.status(status).body(ApiError.de(status.value(), mensaje, errores));
     }
 }

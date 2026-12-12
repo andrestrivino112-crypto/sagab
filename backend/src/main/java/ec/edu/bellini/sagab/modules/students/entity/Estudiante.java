@@ -26,6 +26,10 @@ public class Estudiante {
     @Column(nullable = false, unique = true, length = 15)
     private String codigo;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private OrigenMatricula origen = OrigenMatricula.SAGAB;
+
     @Column(length = 10, unique = true)
     private String cedula;
 

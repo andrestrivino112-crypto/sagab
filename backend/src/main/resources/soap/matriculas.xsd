@@ -22,6 +22,36 @@
     </xs:complexType>
   </xs:element>
 
+  <!-- Consulta de un registro por su código institucional. -->
+  <xs:element name="consultarMatriculaRequest">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="codigo">
+          <xs:simpleType>
+            <xs:restriction base="xs:string">
+              <xs:pattern value="EST-[0-9]{4,9}"/>
+            </xs:restriction>
+          </xs:simpleType>
+        </xs:element>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="consultarMatriculaResponse">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="codigo" type="xs:string"/>
+        <xs:element name="nombres" type="xs:string"/>
+        <xs:element name="apellidos" type="xs:string"/>
+        <xs:element name="nivel" type="xs:string"/>
+        <xs:element name="seccion" type="xs:string"/>
+        <xs:element name="anioLectivo" type="xs:string"/>
+        <xs:element name="activo" type="xs:boolean"/>
+        <xs:element name="origen" type="xs:string"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
   <!-- Pruebas de capacidad; el máximo lo aplica el servicio. Deshabilitada por defecto. -->
   <xs:element name="cargarMatriculasMasivasRequest">
     <xs:complexType>

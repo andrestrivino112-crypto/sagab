@@ -1,5 +1,7 @@
 package ec.edu.bellini.sagab.modules.attendance.entity;
 
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import ec.edu.bellini.sagab.modules.students.entity.Estudiante;
 
 import jakarta.persistence.*;
@@ -23,6 +25,7 @@ public class Asistencia {
     @JoinColumn(name = "id_estudiante")
     private Estudiante estudiante;
 
+    @JdbcTypeCode(SqlTypes.BIGINT)
     @Column(name = "id_paralelo", nullable = false)
     private Integer idParalelo;
 

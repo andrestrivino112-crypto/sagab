@@ -44,9 +44,9 @@ public class CargaMasivaMatriculaRepository {
                 INSERT INTO sagab.estudiante (codigo, cedula, nombres, apellidos, fecha_nacimiento, genero,
                   id_paralelo, telefono, tipo_sangre, condicion_medica, institucion_procedencia,
                   contacto_emergencia, documentos_entregados, representante_nombres, representante_apellidos,
-                  representante_cedula, parentesco, representante_email, representante_telefono, direccion)
+                  representante_cedula, parentesco, representante_email, representante_telefono, direccion, origen)
                 SELECT 'EST-' || lpad(s.n, greatest(4, length(s.n)), '0'),
-                  ?,?,?,?,?,?,?,?,?,?,?,'cedula_est,partida,foto,conducta',?,?,?,?,?,?,?
+                  ?,?,?,?,?,?,?,?,?,?,?,'cedula_est,partida,foto,conducta',?,?,?,?,?,?,?,'SOAP_EXTERNO'
                 FROM (SELECT nextval('sagab.estudiante_codigo_seq')::text AS n) s
                 """, fichas, LOTE, (ps, ficha) -> {
             MatriculaRequest r = ficha.datos();
@@ -56,7 +56,7 @@ public class CargaMasivaMatriculaRepository {
             ps.setDate(4, Date.valueOf(r.fechaNacimiento()));
             ps.setString(5, r.genero());
             ps.setInt(6, ficha.idParalelo());
-            ps.setString(7, r.telefonoEstudiante());
+            ps.setString(7, r.telefonoEstudiante() == null || r.telefonoEstudiante().isBlank() ? null : r.telefonoEstudiante());
             ps.setString(8, r.tipoSangre());
             ps.setString(9, r.condicionMedica());
             ps.setString(10, r.institucionProcedencia());

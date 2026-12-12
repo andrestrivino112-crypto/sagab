@@ -28,7 +28,7 @@ export function expirarSesion(token: string) {
 }
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(public status: number, message: string, public errores: Record<string, string> = {}) {
     super(message);
   }
 }
@@ -79,11 +79,13 @@ export async function apiBlob(path: string): Promise<Blob> {
   }
   if (!res.ok) {
     let mensaje = `Error ${res.status}`;
+    let errores: Record<string, string> = {};
     try {
       const data = await res.json();
       mensaje = data.mensaje ?? mensaje;
+      errores = data.errores ?? errores;
     } catch { /* respuesta sin cuerpo JSON */ }
-    throw new ApiError(res.status, mensaje);
+    throw new ApiError(res.status, mensaje, errores);
   }
   return res.blob();
 }
@@ -97,11 +99,13 @@ async function manejarRespuesta<T>(res: Response, token: string | null): Promise
 
   if (!res.ok) {
     let mensaje = `Error ${res.status}`;
+    let errores: Record<string, string> = {};
     try {
       const data = await res.json();
       mensaje = data.mensaje ?? mensaje;
+      errores = data.errores ?? errores;
     } catch { /* respuesta sin cuerpo JSON */ }
-    throw new ApiError(res.status, mensaje);
+    throw new ApiError(res.status, mensaje, errores);
   }
 
   if (res.status === 204) return undefined as T;

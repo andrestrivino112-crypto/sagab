@@ -9,6 +9,9 @@ import ec.edu.bellini.sagab.shared.utils.CedulaEcuatoriana;
 import ec.edu.bellini.sagab.shared.utils.UsernameGenerator;
 
 import ec.edu.bellini.sagab.modules.students.entity.Estudiante;
+import ec.edu.bellini.sagab.modules.students.entity.OrigenMatricula;
+import ec.edu.bellini.sagab.shared.exception.DuplicadoException;
+import ec.edu.bellini.sagab.shared.exception.ReglaNegocioException;
 import ec.edu.bellini.sagab.modules.academic.entity.Paralelo;
 import ec.edu.bellini.sagab.modules.identity.entity.Rol;
 import ec.edu.bellini.sagab.modules.identity.entity.Usuario;
@@ -33,7 +36,7 @@ import java.time.OffsetDateTime;
  * la ficha de matrícula: este flujo nunca crea una cuenta familiar.
  */
 @Service
-public class MatriculaService {
+public class MatriculaService implements AltaMatriculas {
 
     private static final List<String> DOCUMENTOS_REQUERIDOS =
             List.of("cedula_est", "partida", "foto", "conducta");
@@ -66,31 +69,38 @@ public class MatriculaService {
         this.webPublica = quitarBarraFinal(webPublica);
     }
 
+    @Override
     @Transactional
-    public MatriculaResponses.MatriculaResponse crear(MatriculaRequests.MatriculaRequest req) {
+    public MatriculaResponses.MatriculaResponse crear(MatriculaRequests.MatriculaRequest req,
+                                                      OrigenMatricula origen) {
         Set<String> documentosEntregados = req.documentos() == null
                 ? Set.of()
                 : new HashSet<>(req.documentos());
         if (req.documentos() == null
                 || req.documentos().size() != DOCUMENTOS_REQUERIDOS.size()
                 || !documentosEntregados.equals(new HashSet<>(DOCUMENTOS_REQUERIDOS))) {
-            throw new IllegalArgumentException(
+            throw new ReglaNegocioException("documentos",
                     "No se puede matricular al estudiante sin todos los documentos requeridos");
         }
         if (!CedulaEcuatoriana.esValida(req.estudianteCedula())) {
-            throw new IllegalArgumentException("Cédula del estudiante inválida");
+            throw new ReglaNegocioException("estudianteCedula", "Cédula del estudiante inválida");
         }
         if (!CedulaEcuatoriana.esValida(req.representanteCedula())) {
-            throw new IllegalArgumentException("Cédula del representante inválida");
+            throw new ReglaNegocioException("representanteCedula", "Cédula del representante inválida");
         }
         if (req.estudianteCedula().equals(req.representanteCedula())) {
-            throw new IllegalArgumentException("La cédula del estudiante y la del representante no pueden ser iguales");
+            throw new ReglaNegocioException("representanteCedula",
+                    "La cédula del estudiante y la del representante no pueden ser iguales");
         }
         if (estudiantes.existsByCedula(req.estudianteCedula())) {
-            throw new IllegalArgumentException("Ya existe un estudiante matriculado con esa cédula");
+            throw new DuplicadoException("estudianteCedula", "Ya existe un estudiante matriculado con esa cédula");
         }
         if (usuarios.existsByCedula(req.estudianteCedula())) {
-            throw new IllegalArgumentException("Ya existe un usuario con la cédula del estudiante");
+            throw new DuplicadoException("estudianteCedula", "Ya existe un usuario con la cédula del estudiante");
+        }
+
+        if (!ReglasMatricula.edadPermitida(req.fechaNacimiento())) {
+            throw new ReglaNegocioException("fechaNacimiento", ReglasMatricula.MENSAJE_EDAD);
         }
 
         String tipoSangre = normalizarTipoSangre(req.tipoSangre());
@@ -126,6 +136,7 @@ public class MatriculaService {
 
         Estudiante est = new Estudiante();
         est.setCodigo(codigo);
+        est.setOrigen(origen);
         est.setCedula(req.estudianteCedula());
         est.setNombres(req.estudianteNombres().trim());
         est.setApellidos(req.estudianteApellidos().trim());
@@ -135,7 +146,7 @@ public class MatriculaService {
         // El representante queda como parte de la ficha; no se crea Usuario ni Representante.
         est.setRepresentante(null);
         est.setUsuario(usuarioEst);
-        est.setTelefono(req.telefonoEstudiante());
+        est.setTelefono(vacioANulo(req.telefonoEstudiante()));
         est.setTipoSangre(tipoSangre);
         est.setCondicionMedica(req.condicionMedica());
         est.setInstitucionProcedencia(req.institucionProcedencia());
@@ -160,6 +171,10 @@ public class MatriculaService {
         return new MatriculaResponses.MatriculaResponse(
                 est.getId(), est.getCodigo(), usernameEstudiante, modoEntregaCredencial,
                 enlaceAdministrativo(emitida));
+    }
+
+    private static String vacioANulo(String valor) {
+        return valor == null || valor.isBlank() ? null : valor.strip();
     }
 
     private String normalizarTipoSangre(String valor) {

@@ -72,6 +72,7 @@ public class CargaMasivaMatriculaService implements CargaMasivaMatriculas {
         if (r.documentos().size() != DOCUMENTOS.size() || !DOCUMENTOS.equals(new HashSet<>(r.documentos()))) {
             return "faltan documentos requeridos";
         }
+        if (!ReglasMatricula.edadPermitida(r.fechaNacimiento())) return "fechaNacimiento fuera del rango de edad";
         if (paralelo == null) return "el paralelo seleccionado no existe";
         if (!enviadas.add(r.estudianteCedula())) return "cédula repetida en el envío";
         if (registradas.contains(r.estudianteCedula())) return "cédula ya registrada";

@@ -111,7 +111,7 @@ function respuestaDemo(url) {
       mensajesRecientes: [],
     };
   }
-  if (ruta === "/api/paralelos") {
+  if (ruta === "/api/v1/paralelos") {
     return [
       { id: 1, nivel: "1° BGU", seccion: "A", anioLectivo: "2026–2027", etiqueta: "1° BGU · A · 2026–2027" },
       { id: 2, nivel: "2° BGU", seccion: "A", anioLectivo: "2026–2027", etiqueta: "2° BGU · A · 2026–2027" },

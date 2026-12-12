@@ -10,7 +10,7 @@ services:
       SAGAB_DB_APP_PASSWORD: ${SAGAB_DB_PASSWORD:?Defina SAGAB_DB_PASSWORD en .env}
       SAGAB_INCLUDE_LEGACY_CATALOG: ${SAGAB_INCLUDE_LEGACY_CATALOG:-true}
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d sagab"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d sagab"]
       interval: 5s
       timeout: 5s
       retries: 20

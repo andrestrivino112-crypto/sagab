@@ -220,4 +220,7 @@ public interface EstudianteRepository extends JpaRepository<Estudiante, Long> {
         Instant getCreadoEn();
     }
 
+
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = "paralelo")
+    java.util.Optional<Estudiante> findByCodigo(String codigo);
 }

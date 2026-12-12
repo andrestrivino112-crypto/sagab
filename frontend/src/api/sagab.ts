@@ -172,7 +172,7 @@ export interface ParaleloOpcion {
 }
 
 export const paralelos = {
-  listar: () => api<ParaleloOpcion[]>("/api/paralelos"),
+  listar: () => api<ParaleloOpcion[]>("/api/v1/paralelos"),
 };
 
 // ── Asignaciones docentes (qué clases dicta el docente autenticado) ────
@@ -294,7 +294,10 @@ export interface Pagina<T> {
 
 export type MatriculaResumen = Pick<EstudianteMatriculado, "idEstudiante" | "codigo" | "nombreCompleto" |
   "cedula" | "genero" | "curso" | "paralelo" | "anioLectivo" | "representanteNombres" |
-  "representanteApellidos" | "representanteEmail" | "representanteTelefono" | "fechaMatricula">;
+  "representanteApellidos" | "representanteEmail" | "representanteTelefono" | "fechaMatricula">
+  & { origen?: OrigenMatricula };
+
+export type OrigenMatricula = "SAGAB" | "CSV" | "SOAP_EXTERNO";
 
 export interface ActualizarMatriculaRequest {
   direccion: string; telefonoEstudiante: string; contactoEmergencia: string;
@@ -305,16 +308,16 @@ export const matriculas = {
   importar: (archivo: File) => {
     const form = new FormData();
     form.set("archivo", archivo);
-    return apiForm<{ total: number; matriculas: MatriculaResponse[] }>("/api/matriculas/importaciones", form);
+    return apiForm<{ total: number; matriculas: MatriculaResponse[] }>("/api/v1/matriculas/importaciones", form);
   },
   listar: (q: string, pagina: number) =>
-    api<Pagina<MatriculaResumen>>(`/api/matriculas?${new URLSearchParams({ q, pagina: String(pagina) })}`),
-  ficha: (id: number) => api<EstudianteMatriculado>(`/api/matriculas/${id}`),
+    api<Pagina<MatriculaResumen>>(`/api/v1/matriculas?${new URLSearchParams({ q, pagina: String(pagina) })}`),
+  ficha: (id: number) => api<EstudianteMatriculado>(`/api/v1/matriculas/${id}`),
   actualizar: (id: number, body: ActualizarMatriculaRequest) =>
-    api<EstudianteMatriculado>(`/api/matriculas/${id}`, { method: "PUT", body }),
-  retirar: (id: number) => api<void>(`/api/matriculas/${id}`, { method: "DELETE" }),
+    api<EstudianteMatriculado>(`/api/v1/matriculas/${id}`, { method: "PUT", body }),
+  retirar: (id: number) => api<void>(`/api/v1/matriculas/${id}`, { method: "DELETE" }),
   crear: (req: MatriculaRequest) =>
-    api<MatriculaResponse>("/api/matriculas", { method: "POST", body: req }),
+    api<MatriculaResponse>("/api/v1/matriculas", { method: "POST", body: req }),
 };
 
 // ── Dashboard (indicadores institucionales) ─────────────────────────────

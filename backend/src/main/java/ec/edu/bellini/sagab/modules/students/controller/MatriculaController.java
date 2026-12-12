@@ -8,9 +8,10 @@ import ec.edu.bellini.sagab.modules.students.dto.response.MatriculaResponses.Imp
 import ec.edu.bellini.sagab.modules.students.dto.response.MatriculaResponses.MatriculaResponse;
 import ec.edu.bellini.sagab.shared.dto.response.PaginaResponse;
 import ec.edu.bellini.sagab.modules.students.dto.response.MatriculaResumenResponse;
-import ec.edu.bellini.sagab.modules.students.service.GestionMatriculaService;
-import ec.edu.bellini.sagab.modules.students.service.ImportacionMatriculaService;
-import ec.edu.bellini.sagab.modules.students.service.MatriculaService;
+import ec.edu.bellini.sagab.modules.students.entity.OrigenMatricula;
+import ec.edu.bellini.sagab.modules.students.service.AltaMatriculas;
+import ec.edu.bellini.sagab.modules.students.service.GestionMatriculas;
+import ec.edu.bellini.sagab.modules.students.service.ImportacionMatriculas;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
 import org.springframework.http.CacheControl;
@@ -24,26 +25,25 @@ import org.springframework.web.multipart.MultipartFile;
 import java.net.URI;
 
 @RestController
-@RequestMapping("/api/matriculas")
+@RequestMapping("/api/v1/matriculas")
 @PreAuthorize("hasAnyRole('ADMIN','SUPER_ADMIN')")
 @Validated
 public class MatriculaController {
-    private final MatriculaService altas;
-    private final GestionMatriculaService gestion;
+    private final AltaMatriculas altas;
+    private final GestionMatriculas gestion;
+    private final ImportacionMatriculas importaciones;
 
-    private final ImportacionMatriculaService importaciones;
-
-    public MatriculaController(MatriculaService altas, GestionMatriculaService gestion,
-                               ImportacionMatriculaService importaciones) {
-        this.importaciones = importaciones;
+    public MatriculaController(AltaMatriculas altas, GestionMatriculas gestion,
+                               ImportacionMatriculas importaciones) {
         this.altas = altas;
         this.gestion = gestion;
+        this.importaciones = importaciones;
     }
 
     @PostMapping
     public ResponseEntity<MatriculaResponse> crear(@Valid @RequestBody MatriculaRequest req) {
-        var creada = altas.crear(req);
-        return ResponseEntity.created(URI.create("/api/matriculas/" + creada.idEstudiante()))
+        var creada = altas.crear(req, OrigenMatricula.SAGAB);
+        return ResponseEntity.created(URI.create("/api/v1/matriculas/" + creada.idEstudiante()))
                 .cacheControl(CacheControl.noStore()).header("Pragma", "no-cache").body(creada);
     }
 

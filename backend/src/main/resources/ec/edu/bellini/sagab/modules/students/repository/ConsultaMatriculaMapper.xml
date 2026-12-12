@@ -36,7 +36,7 @@
                coalesce(e.representante_apellidos, ur.apellidos) AS "representanteApellidos",
                coalesce(e.representante_email, ur.email) AS "representanteEmail",
                coalesce(e.representante_telefono, ur.telefono) AS "representanteTelefono",
-               e.creado_en AS "fechaMatricula"
+               e.creado_en AS "fechaMatricula", e.origen
         <include refid="matriculasFiltradas"/>
         ORDER BY
         <choose>

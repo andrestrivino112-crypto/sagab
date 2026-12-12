@@ -1,5 +1,7 @@
 package ec.edu.bellini.sagab.modules.academic.entity;
 
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import jakarta.persistence.*;
 import lombok.Getter;
 
@@ -10,6 +12,7 @@ import java.time.LocalDate;
 @Getter
 public class PeriodoAcademico {
     @Id
+    @JdbcTypeCode(SqlTypes.BIGINT) // BIGINT IDENTITY en la base (V48)
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "id_periodo")
     private Integer id;

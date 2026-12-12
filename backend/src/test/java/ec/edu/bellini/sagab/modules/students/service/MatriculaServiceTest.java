@@ -80,7 +80,7 @@ class MatriculaServiceTest {
             return estudiante;
         });
 
-        MatriculaResponses.MatriculaResponse resultado = service.crear(solicitudCompleta());
+        MatriculaResponses.MatriculaResponse resultado = service.crear(solicitudCompleta(), ec.edu.bellini.sagab.modules.students.entity.OrigenMatricula.SAGAB);
 
         ArgumentCaptor<Estudiante> estudianteCaptor = ArgumentCaptor.forClass(Estudiante.class);
         verify(estudiantes).saveAndFlush(estudianteCaptor.capture());
@@ -137,11 +137,11 @@ class MatriculaServiceTest {
 
         assertAll(
                 () -> assertThrows(IllegalArgumentException.class,
-                        () -> service.crear(solicitud(List.of("cedula_est", "partida", "foto")))),
+                        () -> service.crear(solicitud(List.of("cedula_est", "partida", "foto")), ec.edu.bellini.sagab.modules.students.entity.OrigenMatricula.SAGAB)),
                 () -> assertThrows(IllegalArgumentException.class,
-                        () -> service.crear(solicitud(List.of("cedula_est", "partida", "foto", "foto")))),
+                        () -> service.crear(solicitud(List.of("cedula_est", "partida", "foto", "foto")), ec.edu.bellini.sagab.modules.students.entity.OrigenMatricula.SAGAB)),
                 () -> assertThrows(IllegalArgumentException.class,
-                        () -> service.crear(solicitud(List.of("cedula_est", "partida", "foto", "otro")))));
+                        () -> service.crear(solicitud(List.of("cedula_est", "partida", "foto", "otro")), ec.edu.bellini.sagab.modules.students.entity.OrigenMatricula.SAGAB)));
 
         verifyNoInteractions(estudiantes, usuarios, roles, paralelos, entregas, credenciales);
     }

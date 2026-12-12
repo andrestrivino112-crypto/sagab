@@ -3,7 +3,9 @@ package ec.edu.bellini.sagab.modules.students.soap.mapper;
 import ec.edu.bellini.sagab.modules.students.dto.request.MatriculaRequests.MatriculaRequest;
 import ec.edu.bellini.sagab.modules.students.dto.response.MatriculaResponses.ImportacionResponse;
 import ec.edu.bellini.sagab.modules.students.dto.response.MatriculaResponses.MatriculaResponse;
+import ec.edu.bellini.sagab.modules.students.dto.response.ConsultaMatriculaResponse;
 import ec.edu.bellini.sagab.modules.students.soap.dto.request.EstudianteXml;
+import ec.edu.bellini.sagab.modules.students.soap.dto.response.ConsultarMatriculaResultadoXml;
 import ec.edu.bellini.sagab.modules.students.soap.dto.response.ImportarMatriculasResultadoXml;
 import ec.edu.bellini.sagab.modules.students.soap.dto.response.MatriculaXml;
 import org.springframework.stereotype.Component;
@@ -31,6 +33,19 @@ public class MatriculaSoapMapper {
         var xml = new ImportarMatriculasResultadoXml();
         xml.total = resultado.total();
         xml.matriculas = resultado.matriculas().stream().map(this::aXml).toList();
+        return xml;
+    }
+
+    public ConsultarMatriculaResultadoXml aRespuesta(ConsultaMatriculaResponse m) {
+        var xml = new ConsultarMatriculaResultadoXml();
+        xml.codigo = m.codigo();
+        xml.nombres = m.nombres();
+        xml.apellidos = m.apellidos();
+        xml.nivel = m.nivel();
+        xml.seccion = m.seccion();
+        xml.anioLectivo = m.anioLectivo();
+        xml.activo = m.activo();
+        xml.origen = m.origen();
         return xml;
     }
 

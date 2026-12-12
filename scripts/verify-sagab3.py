@@ -94,22 +94,22 @@ def validar_matriculas(admin, docente):
     datos = {"estudianteNombres": "Alumno CI", "estudianteApellidos": "Prueba Matrícula",
              "estudianteCedula": cedula, "fechaNacimiento": "2012-01-01", "genero": "O",
              "nivel": "CI Curso", "seccion": "A", "anioLectivo": "2026-2027",
-             "direccion": "Dirección sintética", "contactoEmergencia": "Contacto sintético",
+             "direccion": "Dirección sintética", "contactoEmergencia": "Contacto sintético 0990000001",
              "representanteNombres": "Contacto CI", "representanteApellidos": "Prueba CI",
              "representanteCedula": cedula_sintetica(), "parentesco": "OTRO",
              "representanteEmail": "familia@example.invalid", "representanteTelefono": "0990000000",
              "documentos": ["cedula_est", "partida", "foto", "conducta"]}
-    request("GET", "/api/matriculas", docente, expect=403)
-    request("GET", "/api/matriculas?tamano=101", admin, expect=400)
-    request("GET", "/api/matriculas?orden=INVALIDO", admin, expect=400)
-    alta = request("POST", "/api/matriculas", admin, datos, expect=201)
-    ruta = f'/api/matriculas/{alta["idEstudiante"]}'
-    consulta = f"/api/matriculas?q={cedula}&paralelo=A&orden=RECIENTES&tamano=1"
+    request("GET", "/api/v1/matriculas", docente, expect=403)
+    request("GET", "/api/v1/matriculas?tamano=101", admin, expect=400)
+    request("GET", "/api/v1/matriculas?orden=INVALIDO", admin, expect=400)
+    alta = request("POST", "/api/v1/matriculas", admin, datos, expect=201)
+    ruta = f'/api/v1/matriculas/{alta["idEstudiante"]}'
+    consulta = f"/api/v1/matriculas?q={cedula}&paralelo=A&orden=RECIENTES&tamano=1"
     primera = request("GET", consulta, admin)
     assert primera["totalElementos"] == 1 and primera["contenido"][0]["codigo"] == alta["codigo"]
     assert "condicionMedica" not in primera["contenido"][0]
     assert not request("GET", consulta + "&pagina=1", admin)["contenido"]
-    cambios = {"direccion": "Dirección actualizada", "contactoEmergencia": "Contacto actualizado"}
+    cambios = {"direccion": "Dirección actualizada", "contactoEmergencia": "Contacto actualizado 0990000002"}
     request("PUT", ruta, docente, cambios, expect=403)
     request("PUT", ruta, admin, {**cambios, "direccion": "X"}, expect=400)
     assert request("PUT", ruta, admin, cambios)["direccion"] == cambios["direccion"]

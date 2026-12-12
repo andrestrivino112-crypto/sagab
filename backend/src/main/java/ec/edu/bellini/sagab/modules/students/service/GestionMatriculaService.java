@@ -2,6 +2,8 @@ package ec.edu.bellini.sagab.modules.students.service;
 
 import ec.edu.bellini.sagab.modules.students.dto.request.ActualizarMatriculaRequest;
 import ec.edu.bellini.sagab.modules.students.dto.request.ConsultaMatriculasRequest;
+import ec.edu.bellini.sagab.modules.students.dto.response.ConsultaMatriculaResponse;
+import ec.edu.bellini.sagab.shared.exception.ReglaNegocioException;
 import ec.edu.bellini.sagab.modules.students.dto.response.EstudianteResponses.EstudianteMatriculado;
 import ec.edu.bellini.sagab.shared.dto.response.PaginaResponse;
 import ec.edu.bellini.sagab.modules.students.dto.response.MatriculaResumenResponse;
@@ -17,7 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.NoSuchElementException;
 
 @Service
-public class GestionMatriculaService {
+public class GestionMatriculaService implements GestionMatriculas {
     private final EstudianteRepository estudiantes;
     private final ConsultaMatriculaMapper consultas;
     private final AccesoMatriculaService acceso;
@@ -29,6 +31,7 @@ public class GestionMatriculaService {
         this.acceso = acceso;
     }
 
+    @Override
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public PaginaResponse<MatriculaResumenResponse> listar(ConsultaMatriculasRequest consulta) {
         long total = consultas.contar(consulta);
@@ -36,12 +39,29 @@ public class GestionMatriculaService {
         return PaginaResponse.de(consultas.listar(consulta), consulta.pagina(), tamano, total);
     }
 
+    @Override
     @Transactional(readOnly = true)
     public EstudianteMatriculado ficha(long id) {
         return estudiantes.fichaActiva(id).map(MatriculaMapper::ficha)
                 .orElseThrow(() -> new NoSuchElementException("Matrícula no disponible"));
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public ConsultaMatriculaResponse porCodigo(String codigo) {
+        String buscado = codigo == null ? "" : codigo.strip().toUpperCase(java.util.Locale.ROOT);
+        if (!buscado.matches("EST-\\d{4,9}")) {
+            throw new ReglaNegocioException("codigo", "El código debe tener el formato EST-0001.");
+        }
+        Estudiante e = estudiantes.findByCodigo(buscado)
+                .orElseThrow(() -> new NoSuchElementException("No existe un estudiante con ese código."));
+        var paralelo = e.getParalelo();
+        return new ConsultaMatriculaResponse(e.getCodigo(), e.getNombres(), e.getApellidos(),
+                paralelo == null ? "" : paralelo.getNivel(), paralelo == null ? "" : paralelo.getSeccion(),
+                paralelo == null ? "" : paralelo.getAnioLectivo(), e.isActivo(), e.getOrigen().name());
+    }
+
+    @Override
     @Transactional
     public EstudianteMatriculado actualizar(long id, ActualizarMatriculaRequest datos) {
         Estudiante estudiante = estudiantes.findByIdForUpdate(id).filter(Estudiante::isActivo)
@@ -59,6 +79,7 @@ public class GestionMatriculaService {
         return ficha(id);
     }
 
+    @Override
     @Transactional
     public void retirar(long id) {
         Estudiante estudiante = estudiantes.findByIdForUpdate(id)

@@ -11,7 +11,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class ImportacionMatriculaListaTest {
-    private final MatriculaService matriculas = mock(MatriculaService.class);
+    private final AltaMatriculas matriculas = mock(AltaMatriculas.class);
     private final ImportacionMatriculas service = new ImportacionMatriculaService(
             new MatriculaCsvParser(), matriculas, Validation.buildDefaultValidatorFactory().getValidator());
 

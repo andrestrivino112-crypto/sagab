@@ -69,7 +69,7 @@ database_state="$(compose_cmd exec -T database psql -X -A -t -q -U postgres -d s
 SELECT CASE WHEN
     to_regclass('sagab.flyway_schema_history') IS NOT NULL
     AND NOT EXISTS (SELECT 1 FROM sagab.flyway_schema_history WHERE NOT success)
-    AND EXISTS (SELECT 1 FROM sagab.flyway_schema_history WHERE version = '47' AND success)
+    AND EXISTS (SELECT 1 FROM sagab.flyway_schema_history WHERE version = '48' AND success)
     AND EXISTS (
         SELECT 1 FROM pg_roles
          WHERE rolname = 'sagab_migrator' AND NOT rolcanlogin

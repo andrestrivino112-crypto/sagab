@@ -41,7 +41,7 @@ class CargaMasivaMatriculaServiceTest {
         return new MatriculaRequest("Alumno Uno", "Ficticio Prueba", cedula, LocalDate.of(2011, 1, 15), "M",
                 "1° BGU", "A", "2025-2026", null, "Calle Ficticia 1", null, null, null, "Representante Demo",
                 "Ficticio Prueba", "1700001017", "Madre", "representante@example.com", "0990000001",
-                "Contacto Demo", List.of("cedula_est", "partida", "foto", "conducta"));
+                "Contacto Demo 0990000001", List.of("cedula_est", "partida", "foto", "conducta"));
     }
 
     @Test
