@@ -140,7 +140,7 @@ Cada módulo organiza los contratos de entrada en `dto/request` y los de salida 
 | --- | --- | --- |
 | `/api/auth` | login, me, cambiar clave | login público; resto autenticado |
 | `/api/super-admin` | listar/restablecer/estado/eliminar cuentas no privilegiadas; SUPER_ADMIN es permanente | SUPER_ADMIN |
-| `/api/matriculas`, `/estudiantes` | alta, consulta, edición de ficha, retiro, búsqueda paginada, propios y PDF | admin; propios por familia |
+| `/api/v1/matriculas`, `/estudiantes` | alta, consulta, edición de ficha, retiro, búsqueda paginada, propios y PDF | admin; propios por familia |
 | `/api/asignaciones` | mías, catálogo, CRUD | docente consulta propia; admin CRUD |
 | `/api/tareas` | CRUD, entregar, revisar, adjuntos/descarga | ownership según operación |
 | `/api/calificaciones` | libro, consulta, estudiante, papeleta | docente/admin/familia según ruta |
@@ -161,12 +161,12 @@ Secretaría (`ADMIN`) y `SUPER_ADMIN` gestionan las matrículas. El identificado
 
 | Método y ruta | Contrato |
 | --- | --- |
-| `POST /api/matriculas` | Recibe `MatriculaRequest` con estudiante, paralelo, representante y documentos. Responde `201`, con `Location`, código y datos de activación. |
-| `POST /api/matriculas/importaciones` | Matrícula masiva por CSV (`multipart/form-data`, campo `archivo`). Responde `201` `no-store` con `total` y `matriculas`. Ver el formato más abajo. |
-| `GET /api/matriculas` | Devuelve `contenido`, `pagina`, `tamano`, `totalElementos` y `totalPaginas`. Cada fila contiene los campos de identificación y contacto que muestra la nómina. |
-| `GET /api/matriculas/{id}` | Devuelve la ficha completa de una matrícula activa, incluidos los datos familiares de las fichas históricas. |
-| `PUT /api/matriculas/{id}` | Reemplaza dirección, contacto de emergencia, teléfono del estudiante, institución de procedencia, tipo de sangre y condición médica. Dirección y contacto de emergencia son obligatorios. Devuelve la ficha actualizada. |
-| `DELETE /api/matriculas/{id}` | Retira la matrícula con baja lógica. Revoca sesiones y enlaces pendientes de su cuenta estudiantil y conserva el historial académico y financiero. Responde `204`, también al repetir el retiro. |
+| `POST /api/v1/matriculas` | Recibe `MatriculaRequest` con estudiante, paralelo, representante y documentos. Responde `201`, con `Location`, código y datos de activación. |
+| `POST /api/v1/matriculas/importaciones` | Matrícula masiva por CSV (`multipart/form-data`, campo `archivo`). Responde `201` `no-store` con `total` y `matriculas`. Ver el formato más abajo. |
+| `GET /api/v1/matriculas` | Devuelve `contenido`, `pagina`, `tamano`, `totalElementos` y `totalPaginas`. Cada fila contiene los campos de identificación y contacto que muestra la nómina. |
+| `GET /api/v1/matriculas/{id}` | Devuelve la ficha completa de una matrícula activa, incluidos los datos familiares de las fichas históricas. |
+| `PUT /api/v1/matriculas/{id}` | Reemplaza dirección, contacto de emergencia, teléfono del estudiante, institución de procedencia, tipo de sangre y condición médica. Dirección y contacto de emergencia son obligatorios. Devuelve la ficha actualizada. |
+| `DELETE /api/v1/matriculas/{id}` | Retira la matrícula con baja lógica. Revoca sesiones y enlaces pendientes de su cuenta estudiantil y conserva el historial académico y financiero. Responde `204`, también al repetir el retiro. |
 
 #### Matrícula masiva por CSV
 
@@ -193,7 +193,7 @@ La operación `cargarMatriculasMasivas`, solo para pruebas de capacidad, está d
 Ejemplo de consulta del curso y paralelo del período activo:
 
 ```http
-GET /api/matriculas?curso=CI%20Curso&paralelo=A&orden=NOMBRE&pagina=0&tamano=20
+GET /api/v1/matriculas?curso=CI%20Curso&paralelo=A&orden=NOMBRE&pagina=0&tamano=20
 ```
 
 `q` busca texto literal en nombres, códigos, identificación, curso y representante. `anioLectivo` permite seleccionar otro año. `orden` admite `CURSO` (predeterminado), `NOMBRE` y `RECIENTES`. La primera página es 0 y el tamaño permitido es de 1 a 100, con 20 por defecto. Los límites, filtros y desempate por identificador se aplican en PostgreSQL. Una página fuera del último resultado devuelve una lista vacía con el total de coincidencias.
@@ -213,7 +213,7 @@ Ejemplo de cuerpo para actualizar la ficha:
 
 El resumen administrativo acepta `GET /api/dashboard/administrativo?limite=5`. El límite controla cuántas matrículas, eventos y mensajes recientes se muestran por bloque y admite valores de 1 a 20.
 
-`POST /api/matriculas` crea matrícula, estudiante y cuenta `ESTUDIANTE` en la misma transacción. La cuenta nace inactiva y solo se habilita al completar el token de activación. En `ADMIN_LINK` la respuesta `no-store` contiene el enlace para entrega manual; en `EMAIL` contiene `null` y el listener envía por SMTP el código, usuario y enlace después del commit. `BOTH` ejecuta las dos entregas. `POST /api/super-admin/usuarios/{id}/restablecer-clave` sigue el mismo contrato para recuperar una cuenta pendiente. Ningún flujo usa la cédula como contraseña.
+`POST /api/v1/matriculas` crea matrícula, estudiante y cuenta `ESTUDIANTE` en la misma transacción. La cuenta nace inactiva y solo se habilita al completar el token de activación. En `ADMIN_LINK` la respuesta `no-store` contiene el enlace para entrega manual; en `EMAIL` contiene `null` y el listener envía por SMTP el código, usuario y enlace después del commit. `BOTH` ejecuta las dos entregas. `POST /api/super-admin/usuarios/{id}/restablecer-clave` sigue el mismo contrato para recuperar una cuenta pendiente. Ningún flujo usa la cédula como contraseña.
 
 `PasswordPolicyService` es la validación definitiva de toda contraseña nueva: acepta entre 8 y 64 caracteres, normaliza Unicode a NFC, evita el truncamiento de BCrypt por encima de 72 bytes y rechaza claves comunes, repetitivas o derivadas de datos de la cuenta. Los DTO y las dos pantallas de creación de credenciales mantienen los mismos límites.
 

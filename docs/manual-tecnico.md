@@ -181,7 +181,7 @@ La aplicación se conecta como `sagab_app`, con CRUD de negocio y acceso acotado
 
 Los scripts legados 01–36 se ejecutan en el orden explícito de `init-db.sh` y quedan congelados por
 `database/legacy-manifest.sha256`. Una instalación verificada se baselina en 36; Flyway aplica las
-migraciones aditivas V37–V47 como `sagab_migrator`, mientras `sagab_owner` permanece NOLOGIN y la
+migraciones aditivas V37–V48 como `sagab_migrator`, mientras `sagab_owner` permanece NOLOGIN y la
 aplicación conserva `ddl-auto=validate`. Nunca modifique una migración aplicada, habilite
 `baselineOnMigrate` en producción ni use `flyway repair` sin investigar el checksum.
 
@@ -193,7 +193,7 @@ de un solo uso mediante `deploy/database/reactivate-legacy-super-admins-local.sh
 
 ## 23. Endpoints
 
-Familias: `/api/auth`, `/estudiantes`, `/matriculas`, `/personal`, `/asignaciones`, `/calificaciones`, `/asistencia`, `/tareas`, `/recursos-academicos`, `/calendario`, `/mensajes`, `/notificaciones`, `/finanzas`, `/dece/seguimientos`, `/auditoria`, `/dashboard`, `/super-admin` y `/storage`. Controllers documentan método/rol; la referencia agrupa los flujos.
+Familias: `/api/auth`, `/estudiantes`, `/v1/matriculas`, `/v1/paralelos`, `/soap`, `/personal`, `/asignaciones`, `/calificaciones`, `/asistencia`, `/tareas`, `/recursos-academicos`, `/calendario`, `/mensajes`, `/notificaciones`, `/finanzas`, `/dece/seguimientos`, `/auditoria`, `/dashboard`, `/super-admin` y `/storage`. Controllers documentan método/rol; la referencia agrupa los flujos.
 
 ## 24. Modelos
 
@@ -385,3 +385,12 @@ El backend se organiza por módulos funcionales; los nombres HTTP y el esquema h
 Flyway incorpora V43 (evaluaciones), V44 (pensiones/conciliación), V45 (aulas), V46 (colas y zona de particiones de auditoría) y V47 (trabajos financieros). La zona de presentación/reglas es America/Guayaquil; los instantes mantienen offset. V46 respeta los límites históricos UTC o Guayaquil de las particiones y fija esa zona en sus funciones para evitar solapamientos al ejecutarse desde JDBC. No mueve ni elimina registros.
 
 Los detalles y contratos están en [evaluaciones](MODULO_EVALUACIONES.md), [finanzas](AUTOMATIZACION_PENSIONES.md), [aulas](AULAS_VIRTUALES.md) y [despliegue Cloudflare](DESPLIEGUE_CLOUDFLARE.md). Se conserva HashRouter (`/#/evaluaciones`, `/#/aulas-virtuales`) y el cliente HTTP común. El perfil `production` activa logs JSON ECS. La imagen comprueba `/actuator/health/readiness` en el puerto interno 9090; DB y gestión no se publican. Las pruebas y limitaciones reales están en [PRUEBAS.md](PRUEBAS.md).
+
+## Requisitos de CRUD, validación y SOAP — diciembre de 2026
+
+- **Rutas:** la matrícula se expone en `/api/v1/matriculas` (POST 201 con `Location`, GET de lista y por id, PUT, DELETE 204) y los paralelos en `/api/v1/paralelos`.
+- **Errores:** `@RestControllerAdvice` responde `ApiError`: 400 con error por campo, 401, 403, 404 y 409 para duplicados (`UNIQUE`/`CHECK`).
+- **V48:** claves `BIGINT GENERATED ALWAYS AS IDENTITY`, columna `estudiante.origen` (`SAGAB`, `CSV`, `SOAP_EXTERNO`) y restricciones `CHECK` creadas como `NOT VALID`, que se aplican a filas nuevas o modificadas sin reescribir las existentes.
+- **Formularios:** React Hook Form + Zod; las reglas compartidas están en `frontend/src/forms/reglas.ts` y el envío se deshabilita mientras haya errores.
+- **SOAP:** `consultarMatricula`, `importarMatriculas` y `cargarMatriculasMasivas`; las entradas inválidas responden SOAP Fault. El sistema externo está en [`externo/`](../externo/README.md).
+- **Entregables:** [`bd.sql`](../bd.sql) (equivale a V36 + V37–V48 con semilla ficticia), [diagrama ER](er/modelo-er-completo.pdf) y [colección](coleccion/sagab-insomnia.json). `bd.sql` es una instantánea: toda evolución sigue haciéndose con migraciones.

@@ -1,0 +1,424 @@
+{
+  "_type": "export",
+  "__export_format": 4,
+  "resources": [
+    {
+      "_id": "wrk_sagab",
+      "_type": "workspace",
+      "name": "SAGAB",
+      "scope": "collection",
+      "parentId": null
+    },
+    {
+      "_id": "env_sagab",
+      "_type": "environment",
+      "name": "Base Environment",
+      "parentId": "wrk_sagab",
+      "data": {
+        "base_url": "http://localhost:8088",
+        "usuario": "",
+        "clave": "",
+        "token": "",
+        "id": "",
+        "codigo": ""
+      }
+    },
+    {
+      "_id": "fld_rest",
+      "_type": "request_group",
+      "name": "REST",
+      "parentId": "wrk_sagab"
+    },
+    {
+      "_id": "req_rest_00",
+      "_type": "request",
+      "parentId": "fld_rest",
+      "name": "01 · Iniciar sesión",
+      "method": "POST",
+      "url": "{{ _.base_url }}/api/auth/login",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "description": "Copie accessToken en la variable de entorno \"token\" (dura 15 minutos).\n\nRespuesta de ejemplo:\n\n```\nHTTP 200\n\n{\n  \"accessToken\": \"<token>\",\n  \"tokenType\": \"Bearer\",\n  \"expiraEnMinutos\": 15,\n  \"nombre\": \"Admin Demostracion\",\n  \"roles\": [\n    \"SUPER_ADMIN\"\n  ],\n  \"debeCambiarClave\": false\n}\n```",
+      "metaSortKey": 0,
+      "parameters": [],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"usuario\": \"{{ _.usuario }}\",\n  \"password\": \"{{ _.clave }}\"\n}"
+      },
+      "authentication": {}
+    },
+    {
+      "_id": "req_rest_01",
+      "_type": "request",
+      "parentId": "fld_rest",
+      "name": "02 · Paralelos (tabla relacionada del select)",
+      "method": "GET",
+      "url": "{{ _.base_url }}/api/v1/paralelos",
+      "headers": [],
+      "description": "Respuesta de ejemplo:\n\n```\nHTTP 200\n\n[\n  {\n    \"id\": 1,\n    \"nivel\": \"1° BGU\",\n    \"seccion\": \"A\",\n    \"anioLectivo\": \"2025-2026\",\n    \"etiqueta\": \"1° BGU A\"\n  },\n  {\n    \"id\": 2,\n    \"nivel\": \"1° BGU\",\n    \"seccion\": \"B\",\n    \"anioLectivo\": \"2025-2026\",\n    \"etiqueta\": \"1° BGU B\"\n  },\n  {\n    \"id\": 3,\n    \"nivel\": \"2° BGU\",\n    \"seccion\": \"A\",\n    \"anioLectivo\": \"2025-2026\",\n    \"etiqueta\": \"2° BGU A\"\n  },\n  {\n    \"id\": 4,\n    \"nivel\": \"2° BGU\",\n    \"seccion\": \"B\",\n    \"anioLectivo\": \"2025-2026\",\n    \"etiqueta\": \"2° BGU B\"\n  },\n  {\n    \"id\": 5,\n    \"nivel\": \"3° BGU\",\n    \"seccion\": \"A\",\n    \"anioLectivo\": \"2025-2026\",\n    \"etiqueta\": \"3° BGU A\"\n  },\n  {\n    \"id\": 6,\n    \"nivel\": \"3° BGU\",\n    \"seccion\": \"B\",\n    \"anioLectivo\": \"2025-2026\",\n    \"etiqueta\": \"3° BGU B\"\n  }\n]\n```",
+      "metaSortKey": 1,
+      "parameters": [],
+      "body": {},
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token }}"
+      }
+    },
+    {
+      "_id": "req_rest_02",
+      "_type": "request",
+      "parentId": "fld_rest",
+      "name": "03 · Crear matrícula (201 + Location)",
+      "method": "POST",
+      "url": "{{ _.base_url }}/api/v1/matriculas",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "description": "Respuesta de ejemplo:\n\n```\nHTTP 201\nLocation: /api/v1/matriculas/4\n\n{\n  \"idEstudiante\": 4,\n  \"codigo\": \"EST-0004\",\n  \"usuarioEstudiante\": \"lucia.coleccion\",\n  \"canalActivacion\": \"ADMIN_LINK\",\n  \"enlaceActivacion\": \"[oculto]\"\n}\n```",
+      "metaSortKey": 2,
+      "parameters": [],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"estudianteNombres\": \"Lucia Ensayo\",\n  \"estudianteApellidos\": \"Coleccion Ficticia\",\n  \"estudianteCedula\": \"1710051507\",\n  \"fechaNacimiento\": \"2010-05-14\",\n  \"genero\": \"F\",\n  \"nivel\": \"1° BGU\",\n  \"seccion\": \"A\",\n  \"anioLectivo\": \"2025-2026\",\n  \"direccion\": \"Calle Ficticia 100 y Ejemplo\",\n  \"telefonoEstudiante\": \"0990000300\",\n  \"tipoSangre\": \"O+\",\n  \"representanteNombres\": \"Representante Demo\",\n  \"representanteApellidos\": \"Coleccion Ficticia\",\n  \"representanteCedula\": \"0910051507\",\n  \"parentesco\": \"Madre\",\n  \"representanteEmail\": \"representante.rest5150@example.com\",\n  \"representanteTelefono\": \"0990000301\",\n  \"contactoEmergencia\": \"Contacto Demo 0990000302\",\n  \"documentos\": [\n    \"cedula_est\",\n    \"partida\",\n    \"foto\",\n    \"conducta\"\n  ]\n}"
+      },
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token }}"
+      }
+    },
+    {
+      "_id": "req_rest_03",
+      "_type": "request",
+      "parentId": "fld_rest",
+      "name": "04 · Crear repetida (409 por UNIQUE)",
+      "method": "POST",
+      "url": "{{ _.base_url }}/api/v1/matriculas",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "description": "Respuesta de ejemplo:\n\n```\nHTTP 409\n\n{\n  \"timestamp\": \"2026-12-11T22:11:14.488356962-05:00\",\n  \"status\": 409,\n  \"mensaje\": \"Ya existe un estudiante matriculado con esa cédula\",\n  \"errores\": {\n    \"estudianteCedula\": \"Ya existe un estudiante matriculado con esa cédula\"\n  }\n}\n```",
+      "metaSortKey": 3,
+      "parameters": [],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"estudianteNombres\": \"Lucia Ensayo\",\n  \"estudianteApellidos\": \"Coleccion Ficticia\",\n  \"estudianteCedula\": \"1710051507\",\n  \"fechaNacimiento\": \"2010-05-14\",\n  \"genero\": \"F\",\n  \"nivel\": \"1° BGU\",\n  \"seccion\": \"A\",\n  \"anioLectivo\": \"2025-2026\",\n  \"direccion\": \"Calle Ficticia 100 y Ejemplo\",\n  \"telefonoEstudiante\": \"0990000300\",\n  \"tipoSangre\": \"O+\",\n  \"representanteNombres\": \"Representante Demo\",\n  \"representanteApellidos\": \"Coleccion Ficticia\",\n  \"representanteCedula\": \"0910051507\",\n  \"parentesco\": \"Madre\",\n  \"representanteEmail\": \"representante.rest5150@example.com\",\n  \"representanteTelefono\": \"0990000301\",\n  \"contactoEmergencia\": \"Contacto Demo 0990000302\",\n  \"documentos\": [\n    \"cedula_est\",\n    \"partida\",\n    \"foto\",\n    \"conducta\"\n  ]\n}"
+      },
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token }}"
+      }
+    },
+    {
+      "_id": "req_rest_04",
+      "_type": "request",
+      "parentId": "fld_rest",
+      "name": "05 · Crear inválida (400 con error por campo)",
+      "method": "POST",
+      "url": "{{ _.base_url }}/api/v1/matriculas",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "description": "Respuesta de ejemplo:\n\n```\nHTTP 400\n\n{\n  \"timestamp\": \"2026-12-11T22:11:16.267090113-05:00\",\n  \"status\": 400,\n  \"mensaje\": \"estudianteCedula: La cédula tiene 10 dígitos\",\n  \"errores\": {\n    \"estudianteCedula\": \"La cédula tiene 10 dígitos\",\n    \"documentos\": \"Confirme los 4 documentos\",\n    \"estudianteNombres\": \"Entre 3 y 80 caracteres\",\n    \"representanteEmail\": \"Correo no válido\"\n  }\n}\n```",
+      "metaSortKey": 4,
+      "parameters": [],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"estudianteNombres\": \"A1\",\n  \"estudianteApellidos\": \"Coleccion Ficticia\",\n  \"estudianteCedula\": \"123\",\n  \"fechaNacimiento\": \"2010-05-14\",\n  \"genero\": \"F\",\n  \"nivel\": \"1° BGU\",\n  \"seccion\": \"A\",\n  \"anioLectivo\": \"2025-2026\",\n  \"direccion\": \"Calle Ficticia 100 y Ejemplo\",\n  \"telefonoEstudiante\": \"0990000300\",\n  \"tipoSangre\": \"O+\",\n  \"representanteNombres\": \"Representante Demo\",\n  \"representanteApellidos\": \"Coleccion Ficticia\",\n  \"representanteCedula\": \"0910051507\",\n  \"parentesco\": \"Madre\",\n  \"representanteEmail\": \"correo-malo\",\n  \"representanteTelefono\": \"0990000301\",\n  \"contactoEmergencia\": \"Contacto Demo 0990000302\",\n  \"documentos\": []\n}"
+      },
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token }}"
+      }
+    },
+    {
+      "_id": "req_rest_05",
+      "_type": "request",
+      "parentId": "fld_rest",
+      "name": "06 · Listar matrículas",
+      "method": "GET",
+      "url": "{{ _.base_url }}/api/v1/matriculas?pagina=0&tamano=5&orden=RECIENTES",
+      "headers": [],
+      "description": "Respuesta de ejemplo:\n\n```\nHTTP 200\n\n{\n  \"contenido\": [\n    {\n      \"idEstudiante\": 4,\n      \"codigo\": \"EST-0004\",\n      \"nombreCompleto\": \"Coleccion Ficticia Lucia Ensayo\",\n      \"cedula\": \"1710051507\",\n      \"genero\": \"F\",\n      \"curso\": \"1° BGU\",\n      \"paralelo\": \"A\",\n      \"anioLectivo\": \"2025-2026\",\n      \"representanteNombres\": \"Representante Demo\",\n      \"representanteApellidos\": \"Coleccion Ficticia\",\n      \"representanteEmail\": \"representante.rest5150@example.com\",\n      \"representanteTelefono\": \"0990000301\",\n      \"fechaMatricula\": \"2026-12-12T03:11:13.973215Z\",\n      \"origen\": \"SAGAB\"\n    },\n    {\n      \"idEstudiante\": 3,\n      \"codigo\": \"EST-0003\",\n      \"nombreCompleto\": \"Muestra Ficticia Valeria Sofia\",\n      \"cedula\": \"1700001041\",\n      \"genero\": \"F\",\n      \"curso\": \"1° BGU\",\n      \"paralelo\": \"A\",\n      \"anioLectivo\": \"2025-2026\",\n      \"representanteNombres\": \"Carmen Elena\",\n      \"representanteApellidos\": \"Muestra Ficticia\",\n      \"representanteEmail\": \"representante@example.com\",\n      \"representanteTelefono\": \"0990000001\",\n      \"fechaMatricula\": \"2026-12-12T02:37:04.758937Z\",\n      \"origen\": \"SOAP_EXTERNO\"\n    },\n    {\n      \"idEstudiante\": 2,\n      \"codigo\": \"EST-0002\",\n      \"nombreCompleto\": \"Muestra Ficticia Valeria Sofia\",\n      \"cedula\": \"1700001033\",\n      \"genero\": \"F\",\n      \"curso\": \"1° BGU\",\n      \"paralelo\": \"A\",\n      \"anioLectivo\": \"2025-2026\",\n      \"representanteNombres\": \"Carmen Elena\",\n      \"representanteApellidos\": \"Muestra Ficticia\",\n      \"representanteEmail\": \"representante@example.com\",\n      \"representanteTelefono\": \"0990000001\",\n      \"fechaMatricula\": \"2026-12-12T02:37:04.303018Z\",\n      \"origen\": \"SOAP_EXTERNO\"\n    }\n  ],\n  \"pagina\": 0,\n  \"tamano\": 5,\n  \"totalElementos\": 3,\n  \"totalPaginas\": 1\n}\n```",
+      "metaSortKey": 5,
+      "parameters": [],
+      "body": {},
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token }}"
+      }
+    },
+    {
+      "_id": "req_rest_06",
+      "_type": "request",
+      "parentId": "fld_rest",
+      "name": "07 · Obtener por id",
+      "method": "GET",
+      "url": "{{ _.base_url }}/api/v1/matriculas/{{ _.id }}",
+      "headers": [],
+      "description": "Ponga en la variable \"id\" el idEstudiante devuelto al crear.\n\nRespuesta de ejemplo:\n\n```\nHTTP 200\n\n{\n  \"idEstudiante\": 4,\n  \"codigo\": \"EST-0004\",\n  \"nombreCompleto\": \"Coleccion Ficticia Lucia Ensayo\",\n  \"cedula\": \"1710051507\",\n  \"fechaNacimiento\": \"2010-05-14\",\n  \"genero\": \"F\",\n  \"curso\": \"1° BGU\",\n  \"paralelo\": \"A\",\n  \"anioLectivo\": \"2025-2026\",\n  \"telefono\": \"0990000300\",\n  \"tipoSangre\": \"O+\",\n  \"condicionMedica\": null,\n  \"institucionProcedencia\": null,\n  \"contactoEmergencia\": \"Contacto Demo 0990000302\",\n  \"documentosEntregados\": [\n    \"cedula_est\",\n    \"partida\",\n    \"foto\",\n    \"conducta\"\n  ],\n  \"representanteNombres\": \"Representante Demo\",\n  \"representanteApellidos\": \"Coleccion Ficticia\",\n  \"representanteCedula\": \"0910051507\",\n  \"parentesco\": \"Madre\",\n  \"representanteEmail\": \"representante.rest5150@example.com\",\n  \"representanteTelefono\": \"0990000301\",\n  \"direccion\": \"Calle Ficticia 100 y Ejemplo\",\n  \"fechaMatricula\": \"2026-12-12T03:11:13.973215Z\"\n}\n```",
+      "metaSortKey": 6,
+      "parameters": [],
+      "body": {},
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token }}"
+      }
+    },
+    {
+      "_id": "req_rest_07",
+      "_type": "request",
+      "parentId": "fld_rest",
+      "name": "08 · Editar matrícula",
+      "method": "PUT",
+      "url": "{{ _.base_url }}/api/v1/matriculas/{{ _.id }}",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "description": "Respuesta de ejemplo:\n\n```\nHTTP 200\n\n{\n  \"idEstudiante\": 4,\n  \"codigo\": \"EST-0004\",\n  \"nombreCompleto\": \"Coleccion Ficticia Lucia Ensayo\",\n  \"cedula\": \"1710051507\",\n  \"fechaNacimiento\": \"2010-05-14\",\n  \"genero\": \"F\",\n  \"curso\": \"1° BGU\",\n  \"paralelo\": \"A\",\n  \"anioLectivo\": \"2025-2026\",\n  \"telefono\": \"0990000303\",\n  \"tipoSangre\": \"A+\",\n  \"condicionMedica\": null,\n  \"institucionProcedencia\": \"Escuela de Ejemplo\",\n  \"contactoEmergencia\": \"Contacto Demo 0990000304\",\n  \"documentosEntregados\": [\n    \"cedula_est\",\n    \"partida\",\n    \"foto\",\n    \"conducta\"\n  ],\n  \"representanteNombres\": \"Representante Demo\",\n  \"representanteApellidos\": \"Coleccion Ficticia\",\n  \"representanteCedula\": \"0910051507\",\n  \"parentesco\": \"Madre\",\n  \"representanteEmail\": \"representante.rest5150@example.com\",\n  \"representanteTelefono\": \"0990000301\",\n  \"direccion\": \"Avenida Ficticia 200 y Muestra\",\n  \"fechaMatricula\": \"2026-12-12T03:11:13.973215Z\"\n}\n```",
+      "metaSortKey": 7,
+      "parameters": [],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"direccion\": \"Avenida Ficticia 200 y Muestra\",\n  \"telefonoEstudiante\": \"0990000303\",\n  \"contactoEmergencia\": \"Contacto Demo 0990000304\",\n  \"institucionProcedencia\": \"Escuela de Ejemplo\",\n  \"tipoSangre\": \"A+\",\n  \"condicionMedica\": \"\"\n}"
+      },
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token }}"
+      }
+    },
+    {
+      "_id": "req_rest_08",
+      "_type": "request",
+      "parentId": "fld_rest",
+      "name": "09 · Retirar matrícula (204)",
+      "method": "DELETE",
+      "url": "{{ _.base_url }}/api/v1/matriculas/{{ _.id }}",
+      "headers": [],
+      "description": "Respuesta de ejemplo:\n\n```\nHTTP 204\n\n\n```",
+      "metaSortKey": 8,
+      "parameters": [],
+      "body": {},
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token }}"
+      }
+    },
+    {
+      "_id": "req_rest_09",
+      "_type": "request",
+      "parentId": "fld_rest",
+      "name": "10 · No existe (404)",
+      "method": "GET",
+      "url": "{{ _.base_url }}/api/v1/matriculas/999999999",
+      "headers": [],
+      "description": "Respuesta de ejemplo:\n\n```\nHTTP 404\n\n{\n  \"timestamp\": \"2026-12-11T22:11:16.669736747-05:00\",\n  \"status\": 404,\n  \"mensaje\": \"Matrícula no disponible\"\n}\n```",
+      "metaSortKey": 9,
+      "parameters": [],
+      "body": {},
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token }}"
+      }
+    },
+    {
+      "_id": "req_rest_10",
+      "_type": "request",
+      "parentId": "fld_rest",
+      "name": "11 · Sin token (401)",
+      "method": "GET",
+      "url": "{{ _.base_url }}/api/v1/matriculas",
+      "headers": [],
+      "description": "Respuesta de ejemplo:\n\n```\nHTTP 401\n\n{\n  \"timestamp\": \"2026-12-11T22:11:16.676851397-05:00\",\n  \"status\": 401,\n  \"mensaje\": \"Debe iniciar sesión para acceder a este recurso\"\n}\n```",
+      "metaSortKey": 10,
+      "parameters": [],
+      "body": {},
+      "authentication": {}
+    },
+    {
+      "_id": "fld_soap",
+      "_type": "request_group",
+      "name": "SOAP",
+      "parentId": "wrk_sagab"
+    },
+    {
+      "_id": "req_soap_00",
+      "_type": "request",
+      "parentId": "fld_soap",
+      "name": "01 · WSDL publicado",
+      "method": "GET",
+      "url": "{{ _.base_url }}/api/soap/matriculas.wsdl",
+      "headers": [],
+      "description": "El WSDL se genera a partir de matriculas.xsd y es público.\n\nRespuesta de ejemplo:\n\n```\nHTTP 200\n\n<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?><wsdl:definitions xmlns:wsdl=\"http://schemas.xmlsoap.org/wsdl/\" xmlns:sch=\"http://bellini.edu.ec/sagab/matriculas\" xmlns:soap=\"http://schemas.xmlsoap.org/wsdl/soap/\" xmlns:tns=\"http://bellini.edu.ec/sagab/matriculas\" targetNamespace=\"http://bellini.edu.ec/sagab/matriculas\">\n  <wsdl:types>\n    <xs:schema xmlns:xs=\"http://www.w3.org/2001/XMLSchema\" elementFormDefault=\"qualified\" targetNamespace=\"http://bellini.edu.ec/sagab/matriculas\">\n\n  <xs:element name=\"importarMatriculasRequest\">\n    <xs:complexType>\n      <xs:sequence>\n        <xs:element maxOccurs=\"100\" name=\"estudiante\" type=\"tns:estudiante\"/>\n      </xs:sequence>\n    </xs:complexType>\n  </xs:element>\n\n  <xs:element name=\"importarMatriculasResponse\">\n    <xs:complexType>\n      <xs:sequence>\n        <xs:element name=\"total\" type=\"xs:int\"/>\n        <xs:element maxOccurs=\"100\" minOccurs=\"0\" name=\"matricula\" type=\"tns:matricula\"/>\n      </xs:sequence>\n    </xs:complexType>\n  </xs:element>\n\n  <!-- Consulta de un registro por su código institucional. -->\n  <xs:element name=\"consultarMatriculaRequest\">\n    <xs:complexType>\n      <xs:sequence>\n        <xs:element name=\"codigo\">\n          <xs:simpleType>\n            <xs:restriction base=\"xs:string\">\n              <xs:pattern value=\"EST-[0-9]{4,9}\"/>\n            </xs:restriction>\n          </xs:simpleType>\n        </xs:element>\n      </xs:sequence>\n    </xs:complexType>\n  </xs:element>\n\n  <xs:element name=\"consultarMatriculaResponse\">\n    <xs:complexType>\n      <xs:sequence>\n        <xs:element name=\"codigo\" type=\"xs:string\"/>\n        <xs:element name=\"nombres\" type=\"xs:string\"/>\n        <xs:element name=\"apellidos\" type=\"xs:string\"/>\n        <xs:element name=\"nivel\" type=\"xs:string\"/>\n        <xs:element name=\"seccion\" type=\"xs:string\"/>\n        <xs:element name=\"anioLectivo\" type=\"xs:string\"/>\n        <xs:element name=\"activo\" type=\"xs:boolean\"/>\n        <xs:element name=\"origen\" type=\"xs:string\"/>\n      </xs:sequence>\n    </xs:complexType>\n  </xs:element>\n\n  <!-- Pruebas de capacidad; el máximo lo aplica el servicio. Deshabilitada por defecto. -->\n  <xs:element name=\"cargarMatriculasMasivasRequest\">\n    <xs:complexType>\n      <xs:sequence>\n        <xs:element maxOccurs=\"unbounded\" name=\"estudiante\" type=\"tns:estudiante\"/>\n      </xs:sequence>\n    </xs:complexType>\n  </xs:element>\n\n  <xs:element name=\"cargarMatriculasMasivasResponse\">\n    <xs:complexType>\n      <xs:sequence>\n        <xs:element name=\"total\" type=\"xs:int\"/>\n        <xs:element name=\"milisegundos\" type=\"xs:long\"/>\n      </xs:sequence>\n    </xs:complexType>\n  </xs:element>\n\n  <xs:complexType name=\"estudiante\">\n    <xs:sequence>\n      <xs:element name=\"estudianteNombres\" type=\"xs:string\"/>\n      <xs:element name=\"estudianteApellidos\" type=\"xs:string\"/>\n      <xs:element name=\"estudianteCedula\" type=\"xs:string\"/>\n      <xs:element name=\"fechaNacimiento\" type=\"xs:date\"/>\n      <xs:element name=\"genero\" type=\"xs:string\"/>\n      <xs:elem\n…\n```",
+      "metaSortKey": 0,
+      "parameters": [],
+      "body": {},
+      "authentication": {}
+    },
+    {
+      "_id": "req_soap_01",
+      "_type": "request",
+      "parentId": "fld_soap",
+      "name": "02 · consultarMatricula",
+      "method": "POST",
+      "url": "{{ _.base_url }}/api/soap",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "text/xml; charset=utf-8"
+        }
+      ],
+      "description": "Ponga en la variable \"codigo\" un código existente.\n\nRespuesta de ejemplo:\n\n```\nHTTP 200\n\n<SOAP-ENV:Envelope xmlns:SOAP-ENV=\"http://schemas.xmlsoap.org/soap/envelope/\"><SOAP-ENV:Header/><SOAP-ENV:Body><ns2:consultarMatriculaResponse xmlns:ns2=\"http://bellini.edu.ec/sagab/matriculas\"><ns2:codigo>EST-0004</ns2:codigo><ns2:nombres>Lucia Ensayo</ns2:nombres><ns2:apellidos>Coleccion Ficticia</ns2:apellidos><ns2:nivel>1° BGU</ns2:nivel><ns2:seccion>A</ns2:seccion><ns2:anioLectivo>2025-2026</ns2:anioLectivo><ns2:activo>true</ns2:activo><ns2:origen>SAGAB</ns2:origen></ns2:consultarMatriculaResponse></SOAP-ENV:Body></SOAP-ENV:Envelope>\n```",
+      "metaSortKey": 1,
+      "parameters": [],
+      "body": {
+        "mimeType": "text/xml",
+        "text": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" xmlns:m=\"http://bellini.edu.ec/sagab/matriculas\">\n  <s:Body>\n    <m:consultarMatriculaRequest>\n      <m:codigo>{{ _.codigo }}</m:codigo>\n    </m:consultarMatriculaRequest>\n  </s:Body>\n</s:Envelope>"
+      },
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token }}"
+      }
+    },
+    {
+      "_id": "req_soap_02",
+      "_type": "request",
+      "parentId": "fld_soap",
+      "name": "03 · consultarMatricula inexistente (Fault)",
+      "method": "POST",
+      "url": "{{ _.base_url }}/api/soap",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "text/xml; charset=utf-8"
+        }
+      ],
+      "description": "Respuesta de ejemplo:\n\n```\nHTTP 500\n\n<SOAP-ENV:Envelope xmlns:SOAP-ENV=\"http://schemas.xmlsoap.org/soap/envelope/\"><SOAP-ENV:Header/><SOAP-ENV:Body><SOAP-ENV:Fault><faultcode>SOAP-ENV:Client</faultcode><faultstring xml:lang=\"es\">No existe un estudiante con ese código.</faultstring></SOAP-ENV:Fault></SOAP-ENV:Body></SOAP-ENV:Envelope>\n```",
+      "metaSortKey": 2,
+      "parameters": [],
+      "body": {
+        "mimeType": "text/xml",
+        "text": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" xmlns:m=\"http://bellini.edu.ec/sagab/matriculas\">\n  <s:Body>\n    <m:consultarMatriculaRequest>\n      <m:codigo>EST-999999999</m:codigo>\n    </m:consultarMatriculaRequest>\n  </s:Body>\n</s:Envelope>"
+      },
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token }}"
+      }
+    },
+    {
+      "_id": "req_soap_03",
+      "_type": "request",
+      "parentId": "fld_soap",
+      "name": "04 · consultarMatricula con formato inválido (Fault)",
+      "method": "POST",
+      "url": "{{ _.base_url }}/api/soap",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "text/xml; charset=utf-8"
+        }
+      ],
+      "description": "Respuesta de ejemplo:\n\n```\nHTTP 500\n\n<SOAP-ENV:Envelope xmlns:SOAP-ENV=\"http://schemas.xmlsoap.org/soap/envelope/\"><SOAP-ENV:Header/><SOAP-ENV:Body><SOAP-ENV:Fault><faultcode>SOAP-ENV:Client</faultcode><faultstring xml:lang=\"es\">La solicitud no cumple el contrato XSD del servicio.</faultstring></SOAP-ENV:Fault></SOAP-ENV:Body></SOAP-ENV:Envelope>\n```",
+      "metaSortKey": 3,
+      "parameters": [],
+      "body": {
+        "mimeType": "text/xml",
+        "text": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" xmlns:m=\"http://bellini.edu.ec/sagab/matriculas\">\n  <s:Body>\n    <m:consultarMatriculaRequest>\n      <m:codigo>123</m:codigo>\n    </m:consultarMatriculaRequest>\n  </s:Body>\n</s:Envelope>"
+      },
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token }}"
+      }
+    },
+    {
+      "_id": "req_soap_04",
+      "_type": "request",
+      "parentId": "fld_soap",
+      "name": "05 · Registrar (importarMatriculas)",
+      "method": "POST",
+      "url": "{{ _.base_url }}/api/soap",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "text/xml; charset=utf-8"
+        }
+      ],
+      "description": "El registro aparece en el sistema principal con origen SOAP_EXTERNO.\n\nRespuesta de ejemplo:\n\n```\nHTTP 200\n\n<SOAP-ENV:Envelope xmlns:SOAP-ENV=\"http://schemas.xmlsoap.org/soap/envelope/\"><SOAP-ENV:Header/><SOAP-ENV:Body><ns2:importarMatriculasResponse xmlns:ns2=\"http://bellini.edu.ec/sagab/matriculas\"><ns2:total>1</ns2:total><ns2:matricula><ns2:idEstudiante>5</ns2:idEstudiante><ns2:codigo>EST-0005</ns2:codigo><ns2:usuarioEstudiante>mateo.coleccion</ns2:usuarioEstudiante><ns2:canalActivacion>ADMIN_LINK</ns2:canalActivacion><ns2:enlaceActivacion>[oculto]</ns2:enlaceActivacion></ns2:matricula></ns2:importarMatriculasResponse></SOAP-ENV:Body></SOAP-ENV:Envelope>\n```",
+      "metaSortKey": 4,
+      "parameters": [],
+      "body": {
+        "mimeType": "text/xml",
+        "text": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" xmlns:m=\"http://bellini.edu.ec/sagab/matriculas\">\n  <s:Body>\n    <m:importarMatriculasRequest>\n      <m:estudiante>\n        <m:estudianteNombres>Mateo Ensayo</m:estudianteNombres>\n        <m:estudianteApellidos>Coleccion Ficticia</m:estudianteApellidos>\n        <m:estudianteCedula>1710062603</m:estudianteCedula>\n        <m:fechaNacimiento>2010-05-14</m:fechaNacimiento>\n        <m:genero>F</m:genero>\n        <m:nivel>1° BGU</m:nivel>\n        <m:seccion>A</m:seccion>\n        <m:anioLectivo>2025-2026</m:anioLectivo>\n        <m:direccion>Calle Ficticia 100 y Ejemplo</m:direccion>\n        <m:telefonoEstudiante>0990000300</m:telefonoEstudiante>\n        <m:tipoSangre>O+</m:tipoSangre>\n        <m:representanteNombres>Representante Demo</m:representanteNombres>\n        <m:representanteApellidos>Coleccion Ficticia</m:representanteApellidos>\n        <m:representanteCedula>0910062603</m:representanteCedula>\n        <m:parentesco>Madre</m:parentesco>\n        <m:representanteEmail>representante.soap6260@example.com</m:representanteEmail>\n        <m:representanteTelefono>0990000301</m:representanteTelefono>\n        <m:contactoEmergencia>Contacto Demo 0990000302</m:contactoEmergencia>\n        <m:documento>cedula_est</m:documento>\n        <m:documento>partida</m:documento>\n        <m:documento>foto</m:documento>\n        <m:documento>conducta</m:documento>\n      </m:estudiante>\n    </m:importarMatriculasRequest>\n  </s:Body>\n</s:Envelope>"
+      },
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token }}"
+      }
+    },
+    {
+      "_id": "req_soap_05",
+      "_type": "request",
+      "parentId": "fld_soap",
+      "name": "06 · Registrar con datos inválidos (Fault)",
+      "method": "POST",
+      "url": "{{ _.base_url }}/api/soap",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "text/xml; charset=utf-8"
+        }
+      ],
+      "description": "Respuesta de ejemplo:\n\n```\nHTTP 500\n\n<SOAP-ENV:Envelope xmlns:SOAP-ENV=\"http://schemas.xmlsoap.org/soap/envelope/\"><SOAP-ENV:Header/><SOAP-ENV:Body><SOAP-ENV:Fault><faultcode>SOAP-ENV:Client</faultcode><faultstring xml:lang=\"es\">Estudiante 1: representanteEmail no es válido. No se guardó ninguna matrícula.</faultstring></SOAP-ENV:Fault></SOAP-ENV:Body></SOAP-ENV:Envelope>\n```",
+      "metaSortKey": 5,
+      "parameters": [],
+      "body": {
+        "mimeType": "text/xml",
+        "text": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" xmlns:m=\"http://bellini.edu.ec/sagab/matriculas\">\n  <s:Body>\n    <m:importarMatriculasRequest>\n      <m:estudiante>\n        <m:estudianteNombres>Mateo Ensayo</m:estudianteNombres>\n        <m:estudianteApellidos>Coleccion Ficticia</m:estudianteApellidos>\n        <m:estudianteCedula>1234567890</m:estudianteCedula>\n        <m:fechaNacimiento>2010-05-14</m:fechaNacimiento>\n        <m:genero>F</m:genero>\n        <m:nivel>1° BGU</m:nivel>\n        <m:seccion>A</m:seccion>\n        <m:anioLectivo>2025-2026</m:anioLectivo>\n        <m:direccion>Calle Ficticia 100 y Ejemplo</m:direccion>\n        <m:telefonoEstudiante>0990000300</m:telefonoEstudiante>\n        <m:tipoSangre>O+</m:tipoSangre>\n        <m:representanteNombres>Representante Demo</m:representanteNombres>\n        <m:representanteApellidos>Coleccion Ficticia</m:representanteApellidos>\n        <m:representanteCedula>0910062603</m:representanteCedula>\n        <m:parentesco>Madre</m:parentesco>\n        <m:representanteEmail>correo-malo</m:representanteEmail>\n        <m:representanteTelefono>0990000301</m:representanteTelefono>\n        <m:contactoEmergencia>Contacto Demo 0990000302</m:contactoEmergencia>\n        <m:documento>cedula_est</m:documento>\n        <m:documento>partida</m:documento>\n        <m:documento>foto</m:documento>\n        <m:documento>conducta</m:documento>\n      </m:estudiante>\n    </m:importarMatriculasRequest>\n  </s:Body>\n</s:Envelope>"
+      },
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token }}"
+      }
+    },
+    {
+      "_id": "req_soap_06",
+      "_type": "request",
+      "parentId": "fld_soap",
+      "name": "07 · Registrar repetido (Fault por duplicado)",
+      "method": "POST",
+      "url": "{{ _.base_url }}/api/soap",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "text/xml; charset=utf-8"
+        }
+      ],
+      "description": "Respuesta de ejemplo:\n\n```\nHTTP 500\n\n<SOAP-ENV:Envelope xmlns:SOAP-ENV=\"http://schemas.xmlsoap.org/soap/envelope/\"><SOAP-ENV:Header/><SOAP-ENV:Body><SOAP-ENV:Fault><faultcode>SOAP-ENV:Client</faultcode><faultstring xml:lang=\"es\">Estudiante 1: Ya existe un estudiante matriculado con esa cédula. No se guardó ninguna matrícula.</faultstring></SOAP-ENV:Fault></SOAP-ENV:Body></SOAP-ENV:Envelope>\n```",
+      "metaSortKey": 6,
+      "parameters": [],
+      "body": {
+        "mimeType": "text/xml",
+        "text": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" xmlns:m=\"http://bellini.edu.ec/sagab/matriculas\">\n  <s:Body>\n    <m:importarMatriculasRequest>\n      <m:estudiante>\n        <m:estudianteNombres>Mateo Ensayo</m:estudianteNombres>\n        <m:estudianteApellidos>Coleccion Ficticia</m:estudianteApellidos>\n        <m:estudianteCedula>1710062603</m:estudianteCedula>\n        <m:fechaNacimiento>2010-05-14</m:fechaNacimiento>\n        <m:genero>F</m:genero>\n        <m:nivel>1° BGU</m:nivel>\n        <m:seccion>A</m:seccion>\n        <m:anioLectivo>2025-2026</m:anioLectivo>\n        <m:direccion>Calle Ficticia 100 y Ejemplo</m:direccion>\n        <m:telefonoEstudiante>0990000300</m:telefonoEstudiante>\n        <m:tipoSangre>O+</m:tipoSangre>\n        <m:representanteNombres>Representante Demo</m:representanteNombres>\n        <m:representanteApellidos>Coleccion Ficticia</m:representanteApellidos>\n        <m:representanteCedula>0910062603</m:representanteCedula>\n        <m:parentesco>Madre</m:parentesco>\n        <m:representanteEmail>representante.soap6260@example.com</m:representanteEmail>\n        <m:representanteTelefono>0990000301</m:representanteTelefono>\n        <m:contactoEmergencia>Contacto Demo 0990000302</m:contactoEmergencia>\n        <m:documento>cedula_est</m:documento>\n        <m:documento>partida</m:documento>\n        <m:documento>foto</m:documento>\n        <m:documento>conducta</m:documento>\n      </m:estudiante>\n    </m:importarMatriculasRequest>\n  </s:Body>\n</s:Envelope>"
+      },
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token }}"
+      }
+    }
+  ]
+}

@@ -81,4 +81,4 @@ Las pruebas de arquitectura impiden repositorios en controllers, SQL en servicio
 
 ## Migraciones
 
-Los 36 scripts heredados conservan sus checksums y el orden de `deploy/docker/init-db.sh`. Flyway aplica V37–V42 existentes y las nuevas V43–V47. `ddl-auto=validate` valida el resultado. Nunca ejecutar `clean`, reescribir una migración aplicada ni borrar volúmenes para actualizar. La evolución posterior debe usar V48 o superior.
+Los 36 scripts heredados conservan sus checksums y el orden de `deploy/docker/init-db.sh`. Flyway aplica V37–V42 existentes y las nuevas V43–V48. `ddl-auto=validate` valida el resultado. Nunca ejecutar `clean`, reescribir una migración aplicada ni borrar volúmenes para actualizar. La evolución posterior debe usar V49 o superior.
