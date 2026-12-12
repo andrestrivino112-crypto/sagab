@@ -2,7 +2,8 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { LIMITE_RANGO_CEDULAS, MAX_TOTAL, OPERACIONES } from '../../domain/contrato.js';
+import { CAMPOS_ESTUDIANTE, LIMITE_RANGO_CEDULAS, MAX_TOTAL, OPERACIONES } from '../../domain/contrato.js';
+import { ErrorAutenticacion, ErrorTransitorio } from '../../domain/errores.js';
 import { crearPlan } from '../../domain/PlanEnvio.js';
 
 const WEB = join(dirname(fileURLToPath(import.meta.url)), '..', 'web');
@@ -11,7 +12,17 @@ const ESTATICOS = {
   '/app.css': ['app.css', 'text/css; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/favicon.svg': ['favicon.svg', 'image/svg+xml'],
+  // Reglas de validación compartidas con el navegador.
+  '/reglas.js': ['../../domain/reglas.js', 'text/javascript; charset=utf-8'],
+  '/cedula.js': ['../../domain/cedula.js', 'text/javascript; charset=utf-8'],
 };
+const DOCUMENTOS = ['cedula_est', 'partida', 'foto', 'conducta'];
+const texto = (v) => (typeof v === 'string' ? v.trim().slice(0, 250) : '');
+const conCredenciales = (c) => typeof c.usuario === 'string' && c.usuario && typeof c.clave === 'string' && c.clave;
+
+/** Solo pasan los campos del contrato SOAP; los documentos entregados se marcan como recibidos. */
+const comoEstudiante = (datos = {}) => Object.fromEntries(CAMPOS_ESTUDIANTE.map((campo) =>
+  [campo, campo === 'documento' ? DOCUMENTOS : texto(datos[campo])]));
 const SEGURIDAD = {
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
@@ -35,7 +46,7 @@ async function leerJson(req) {
 /** Solo atiende peticiones cuyo Host sea local (mitiga DNS rebinding) y POST con JSON. */
 const hostLocal = (req) => /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(req.headers.host ?? '');
 
-export function crearServidor({ sesion, salud, config }) {
+export function crearServidor({ sesion, integracion, salud, config }) {
   return createServer(async (req, res) => {
     try {
       if (!hostLocal(req)) return json(res, 403, { mensaje: 'Host no permitido.' });
@@ -72,6 +83,16 @@ export function crearServidor({ sesion, salud, config }) {
         sesion.iniciar({ usuario: cuerpo.usuario, clave: cuerpo.clave, plan });
         return json(res, 202, { mensaje: 'Envío iniciado.' });
       }
+      if (req.method === 'POST' && (pathname === '/api/consulta' || pathname === '/api/registro')) {
+        if (!req.headers['content-type']?.startsWith('application/json')) return json(res, 415, { mensaje: 'Use application/json.' });
+        const cuerpo = await leerJson(req);
+        if (!conCredenciales(cuerpo)) return json(res, 400, { mensaje: 'Indique usuario y clave de un administrador de SAGAB.' });
+        const { usuario, clave } = cuerpo;
+        const resultado = pathname === '/api/consulta'
+          ? await integracion.consultar({ usuario, clave, codigo: texto(cuerpo.codigo) })
+          : await integracion.registrar({ usuario, clave, estudiante: comoEstudiante(cuerpo.estudiante) });
+        return json(res, 200, resultado);
+      }
       if (req.method === 'POST' && pathname === '/api/envio/cancelar') {
         sesion.cancelar();
         return json(res, 202, { mensaje: 'Cancelación solicitada.' });
@@ -79,6 +100,8 @@ export function crearServidor({ sesion, salud, config }) {
       return json(res, 404, { mensaje: 'No encontrado.' });
     } catch (error) {
       if (error instanceof RangeError) return json(res, 400, { mensaje: error.message });
+      if (error instanceof ErrorAutenticacion) return json(res, 401, { mensaje: error.message });
+      if (error instanceof ErrorTransitorio) return json(res, 502, { mensaje: error.message });
       console.error('Error interno:', error.name);
       return json(res, 500, { mensaje: 'Error interno.' });
     }

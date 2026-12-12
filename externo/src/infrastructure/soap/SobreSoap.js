@@ -20,13 +20,44 @@ function estudianteXml(e) {
   return `${xml}</m:estudiante>`;
 }
 
+const sobre = (cuerpo) => '<?xml version="1.0" encoding="UTF-8"?>'
+  + `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" xmlns:m="${NAMESPACE}"><s:Body>`
+  + `${cuerpo}</s:Body></s:Envelope>`;
+
 /** Construye el sobre SOAP 1.1 de una operación con su lote de estudiantes. */
 export function construirSobre(operacion, estudiantes) {
-  return '<?xml version="1.0" encoding="UTF-8"?>'
-    + `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" xmlns:m="${NAMESPACE}"><s:Body>`
-    + `<m:${operacion.elemento}>${estudiantes.map(estudianteXml).join('')}</m:${operacion.elemento}>`
-    + '</s:Body></s:Envelope>';
+  return sobre(`<m:${operacion.elemento}>${estudiantes.map(estudianteXml).join('')}</m:${operacion.elemento}>`);
 }
+
+export function construirConsulta(codigo) {
+  return sobre(`<m:consultarMatriculaRequest><m:codigo>${limpiar(codigo)}</m:codigo></m:consultarMatriculaRequest>`);
+}
+
+const DESESCAPES = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'" };
+const desescapar = (t) => t.replace(/&(amp|lt|gt|quot|apos);/g, (m) => DESESCAPES[m]);
+
+/** Texto del primer elemento con ese nombre local, sin importar el prefijo. */
+function etiqueta(xml, nombre) {
+  const m = new RegExp(`<(?:[\\w-]+:)?${nombre}(?:\\s[^>]*)?>([\\s\\S]*?)</(?:[\\w-]+:)?${nombre}>`).exec(xml);
+  return m ? desescapar(m[1].trim()) : undefined;
+}
+
+const leerCampos = (xml, obligatorio, nombres) => {
+  const falla = etiqueta(xml, 'faultstring');
+  if (falla !== undefined) return { falla: falla.slice(0, 400) };
+  if (etiqueta(xml, obligatorio) === undefined) return { falla: 'Respuesta SOAP inesperada.' };
+  return { datos: Object.fromEntries(nombres.map((n) => [n, etiqueta(xml, n) ?? ''])) };
+};
+
+export const leerConsulta = (xml) => leerCampos(xml, 'codigo',
+  ['codigo', 'nombres', 'apellidos', 'nivel', 'seccion', 'anioLectivo', 'activo', 'origen']);
+
+export const leerRegistro = (xml) => leerCampos(xml, 'codigo',
+  ['total', 'idEstudiante', 'codigo', 'usuarioEstudiante', 'canalActivacion']);
+
+/** El enlace de activación es una credencial de un solo uso: no se muestra en este sistema. */
+export const ocultarSecretos = (xml) => xml.replace(
+  /(<(?:[\w-]+:)?enlaceActivacion[^>]*>)[\s\S]*?(<\/(?:[\w-]+:)?enlaceActivacion>)/g, '$1[oculto]$2');
 
 /** Extrae el resultado de una respuesta SOAP (`total`) o el texto de un Fault. */
 export function leerRespuesta(xml) {

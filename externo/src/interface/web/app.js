@@ -1,3 +1,6 @@
+import { CODIGO_MATRICULA, validarRegistro } from './reglas.js';
+import { completarCedula } from './cedula.js';
+
 const $ = (id) => document.getElementById(id);
 const numero = new Intl.NumberFormat('es-EC');
 let estadoActual = null;
@@ -95,7 +98,8 @@ function pintar(e) {
   dibujarSerie(e.serie);
   dibujarLotes(e.ultimosLotes);
   const activo = e.estado === 'ejecutando';
-  $('iniciar').disabled = activo;
+  envioActivo = activo;
+  revisarEnvio();
   $('cancelar').disabled = !activo;
   if (e.error) mostrarAviso(e.error);
   if (e.estado === 'finalizado') $('anuncio').textContent = `Envío finalizado: ${numero.format(p.aceptados)} estudiantes aceptados.`;
@@ -109,6 +113,153 @@ async function pintarSalud() {
   $('salud').className = `pildora pildora--${disponible ? 'ok' : 'error'}`;
 }
 
+// ── Validación reactiva: mensaje por campo y botón deshabilitado mientras haya errores ──
+const tocados = new Set();
+let envioActivo = false;
+
+const credenciales = () => ({ usuario: $('usuario').value.trim(), clave: $('clave').value });
+const erroresCredenciales = () => {
+  const { usuario, clave } = credenciales();
+  return { ...(usuario ? {} : { usuario: 'Indique el usuario.' }), ...(clave ? {} : { clave: 'Indique la clave.' }) };
+};
+
+function pintarErrores(contenedor, errores) {
+  for (const hueco of contenedor.querySelectorAll('[data-error]')) {
+    const campo = hueco.dataset.error;
+    const control = hueco.parentElement.querySelector('input, select');
+    const visible = tocados.has(control) ? errores[campo] ?? '' : '';
+    hueco.textContent = visible;
+    control.setAttribute('aria-invalid', String(Boolean(visible)));
+  }
+}
+
+const datosDe = (form) => Object.fromEntries(new FormData(form));
+
+function revisarFormulario(form, validar) {
+  const libre = form.querySelector('[data-fault]').checked;
+  const errores = libre ? {} : validar(datosDe(form));
+  pintarErrores(form, errores);
+  form.querySelector('[type=submit]').disabled =
+    Object.keys(errores).length > 0 || Object.keys(erroresCredenciales()).length > 0;
+}
+
+const validarConsulta = ({ codigo }) =>
+  (CODIGO_MATRICULA.test(codigo.trim()) ? {} : { codigo: 'Formato EST-100001.' });
+
+function erroresEnvio() {
+  const errores = {};
+  for (const id of ['total', 'tamanoLote', 'concurrencia', 'inicio']) {
+    const control = $(id);
+    const n = Number(control.value);
+    if (control.value === '' || !Number.isInteger(n) || n < Number(control.min) || n > Number(control.max)) {
+      errores[id] = `Entero entre ${control.min} y ${numero.format(Number(control.max))}.`;
+    }
+  }
+  return errores;
+}
+
+function revisarEnvio() {
+  const errores = erroresEnvio();
+  pintarErrores($('formulario'), errores);
+  $('iniciar').disabled = envioActivo || Object.keys(errores).length > 0 || Object.keys(erroresCredenciales()).length > 0;
+}
+
+function revisarTodo() {
+  pintarErrores(document.querySelector('.credenciales'), erroresCredenciales());
+  revisarFormulario($('f-consulta'), validarConsulta);
+  revisarFormulario($('f-registro'), validarRegistro);
+  revisarEnvio();
+}
+
+document.addEventListener('input', (evento) => { tocados.add(evento.target); revisarTodo(); });
+document.addEventListener('change', revisarTodo);
+
+// ── Consultar y registrar ──
+const ROTULOS = {
+  codigo: 'Código', nombres: 'Nombres', apellidos: 'Apellidos', nivel: 'Nivel', seccion: 'Paralelo',
+  anioLectivo: 'Año lectivo', activo: 'Activo', origen: 'Origen', total: 'Registrados',
+  idEstudiante: 'ID en SAGAB', usuarioEstudiante: 'Usuario creado', canalActivacion: 'Activación',
+};
+
+function pintarResultado(r) {
+  $('resultado').hidden = false;
+  $('r-estado').textContent = r.ok ? `Correcto · HTTP ${r.status}` : `SOAP Fault · HTTP ${r.status}`;
+  $('r-estado').className = `pildora pildora--${r.ok ? 'ok' : 'error'}`;
+  $('r-mensaje').textContent = r.falla ?? 'SAGAB procesó la solicitud.';
+  const lista = $('r-datos');
+  lista.replaceChildren();
+  for (const [campo, valor] of Object.entries(r.datos ?? {})) {
+    const caja = document.createElement('div');
+    const dt = document.createElement('dt');
+    const dd = document.createElement('dd');
+    dt.textContent = ROTULOS[campo] ?? campo;
+    dd.textContent = valor === 'true' ? 'Sí' : valor === 'false' ? 'No' : valor;
+    caja.append(dt, dd);
+    lista.append(caja);
+  }
+  const sangrar = (xml) => xml.replace(/>\s*</g, '>\n<');
+  $('r-peticion').textContent = sangrar(r.peticion);
+  $('r-respuesta').textContent = sangrar(r.respuesta);
+  $('resultado').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function alEnviar(form, ruta, cuerpo) {
+  form.addEventListener('submit', async (evento) => {
+    evento.preventDefault();
+    const boton = form.querySelector('[type=submit]');
+    boton.disabled = true;
+    mostrarAviso(null);
+    $('resultado').hidden = true;
+    try {
+      pintarResultado(await api(ruta, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...credenciales(), ...cuerpo(datosDe(form)) }),
+      }));
+    } catch (error) {
+      mostrarAviso(error.message);
+    } finally {
+      revisarTodo();
+    }
+  });
+}
+
+alEnviar($('f-consulta'), '/api/consulta', ({ codigo }) => ({ codigo: codigo.trim() }));
+alEnviar($('f-registro'), '/api/registro', (estudiante) => ({ estudiante }));
+
+$('ejemplo').addEventListener('click', () => {
+  const n = String(Math.floor(Math.random() * 9_000_000)).padStart(7, '0');
+  const anio = new Date().getFullYear() - 15;
+  const datos = {
+    estudianteNombres: 'Aspirante Demo', estudianteApellidos: 'Ficticio Prueba',
+    estudianteCedula: completarCedula(`17${n.slice(0, 1) % 6}${n.slice(1)}`), fechaNacimiento: `${anio}-03-15`,
+    genero: 'F', direccion: 'Calle Ficticia 123', representanteNombres: 'Representante Demo',
+    representanteApellidos: 'Ficticio Prueba', representanteCedula: completarCedula(`09${n.slice(0, 1) % 6}${n.slice(1)}`),
+    parentesco: 'Madre', representanteEmail: `representante${n}@example.com`,
+    representanteTelefono: '0990000000', contactoEmergencia: 'Contacto Demo 0990000000',
+  };
+  for (const [campo, valor] of Object.entries(datos)) {
+    const control = $('f-registro').elements.namedItem(campo);
+    control.value = valor;
+    tocados.add(control);
+  }
+  revisarTodo();
+});
+
+// ── Pestañas ──
+const PESTANAS = ['consultar', 'registrar', 'masiva'];
+for (const id of PESTANAS) {
+  $(`p-${id}`).addEventListener('click', () => {
+    for (const otra of PESTANAS) {
+      $(`p-${otra}`).setAttribute('aria-selected', String(otra === id));
+      $(`v-${otra}`).hidden = otra !== id;
+    }
+    $('resultado').hidden = true;
+    mostrarAviso(null);
+  });
+}
+
+// ── Carga masiva ──
 $('formulario').addEventListener('submit', async (evento) => {
   evento.preventDefault();
   mostrarAviso(null);
@@ -117,12 +268,11 @@ $('formulario').addEventListener('submit', async (evento) => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        operacion: $('operacion').value, usuario: $('usuario').value, clave: $('clave').value,
+        operacion: $('operacion').value, ...credenciales(),
         total: $('total').value, tamanoLote: $('tamanoLote').value,
         concurrencia: $('concurrencia').value, inicio: $('inicio').value,
       }),
     });
-    $('clave').value = '';
     $('inicio').value = Number($('inicio').value) + Number($('total').value);
   } catch (error) {
     mostrarAviso(error.message);
@@ -141,10 +291,12 @@ $('operacion').addEventListener('change', () => {
 let operaciones = [];
 const config = await api('/api/config');
 operaciones = config.operaciones;
-$('url').value = config.urlSagab;
+$('url').value = `${config.urlSagab}/api/soap`;
+$('wsdl').href = `${config.urlSagab}/api/soap/matriculas.wsdl`;
 $('inicio').value = config.inicioSugerido;
 for (const op of operaciones) $('operacion').add(new Option(`${op.etiqueta} (hasta ${numero.format(op.maxLote)} por lote)`, op.id));
 $('operacion').dispatchEvent(new Event('change'));
+revisarTodo();
 pintarSalud().catch(() => {});
 setInterval(() => pintarSalud().catch(() => {}), 15_000);
 new EventSource('/api/envio/eventos').onmessage = (m) => pintar(JSON.parse(m.data));

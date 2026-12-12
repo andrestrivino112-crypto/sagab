@@ -3,80 +3,158 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>SAGAB · Conector externo de carga masiva</title>
+  <title>Admisiones Andinas · Sistema externo (ficticio)</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/app.css">
 </head>
 <body>
   <header class="barra">
     <div class="marca">
-      <img src="/favicon.svg" alt="" width="42" height="42">
-      <div><strong>SAGAB</strong><small>Conector externo · Carga masiva SOAP</small></div>
+      <img src="/favicon.svg" alt="" width="44" height="44">
+      <div><strong>Admisiones Andinas</strong><small>Sistema externo ficticio · se integra con SAGAB por SOAP</small></div>
     </div>
     <span id="salud" class="pildora pildora--espera" role="status">Comprobando SAGAB…</span>
   </header>
 
   <main>
-    <section class="tarjeta" aria-labelledby="t-conexion">
-      <h2 id="t-conexion">Conexión y parámetros</h2>
-      <form id="formulario" autocomplete="off" novalidate>
+    <section class="tarjeta credenciales" aria-labelledby="t-cred">
+      <h2 id="t-cred">Credenciales de integración</h2>
+      <div class="rejilla">
+        <label>Servicio SOAP de SAGAB<input id="url" type="text" readonly></label>
+        <label>Usuario administrador<input id="usuario" type="text" autocomplete="off"><span class="error" data-error="usuario"></span></label>
+        <label>Clave<input id="clave" type="password" autocomplete="new-password"><span class="error" data-error="clave"></span></label>
+      </div>
+      <p class="nota">La clave no se guarda ni se registra. <a id="wsdl" target="_blank" rel="noopener noreferrer">Ver WSDL publicado</a></p>
+    </section>
+
+    <nav class="pestanas" role="tablist" aria-label="Operaciones">
+      <button type="button" role="tab" id="p-consultar" aria-controls="v-consultar" aria-selected="true">Consultar matrícula</button>
+      <button type="button" role="tab" id="p-registrar" aria-controls="v-registrar" aria-selected="false">Registrar aspirante</button>
+      <button type="button" role="tab" id="p-masiva" aria-controls="v-masiva" aria-selected="false">Carga masiva</button>
+    </nav>
+
+    <section class="tarjeta" id="v-consultar" role="tabpanel" aria-labelledby="p-consultar">
+      <h2>Consultar en SAGAB <code>consultarMatricula</code></h2>
+      <form id="f-consulta" novalidate autocomplete="off">
         <div class="rejilla">
-          <label>Destino SAGAB<input id="url" type="text" readonly></label>
-          <label>Operación SOAP
-            <select id="operacion"></select>
-            <small id="ayuda-operacion"></small>
-          </label>
-          <label>Usuario administrador<input id="usuario" type="text" required autocomplete="off"></label>
-          <label>Clave<input id="clave" type="password" required autocomplete="new-password"></label>
-          <label>Total de estudiantes<input id="total" type="number" min="1" value="200000" required></label>
-          <label>Tamaño de lote<input id="tamanoLote" type="number" min="1" value="5000" required></label>
-          <label>Lotes en paralelo<input id="concurrencia" type="number" min="1" max="8" value="2" required></label>
-          <label>Cédula inicial (rango)<input id="inicio" type="number" min="0" required></label>
+          <label>Código institucional<input name="codigo" placeholder="EST-100001"><span class="error" data-error="codigo"></span></label>
         </div>
-        <p id="aviso" class="aviso" role="alert" hidden></p>
         <div class="acciones">
-          <button id="iniciar" class="boton boton--primario" type="submit">Iniciar envío</button>
-          <button id="cancelar" class="boton boton--secundario" type="button" disabled>Cancelar</button>
-          <span class="nota">Datos 100 % ficticios. La clave solo vive en memoria durante el envío.</span>
+          <button class="boton boton--primario" type="submit" disabled>Consultar</button>
+          <label class="casilla"><input type="checkbox" data-fault> Enviar sin validar (para ver el SOAP Fault)</label>
         </div>
       </form>
     </section>
 
-    <section class="tarjeta" aria-labelledby="t-progreso">
-      <div class="encabezado">
-        <h2 id="t-progreso">Progreso</h2>
-        <span id="estado" class="pildora pildora--espera">Inactivo</span>
-      </div>
-      <div class="progreso" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-labelledby="t-progreso" id="barra">
-        <div class="progreso__relleno" id="relleno"></div>
-        <span class="progreso__texto" id="porcentaje">0 %</span>
-      </div>
-      <p class="sr" id="anuncio" aria-live="polite"></p>
-
-      <dl class="metricas">
-        <div><dt>Enviados</dt><dd id="m-enviados">0</dd></div>
-        <div><dt>Aceptados por SAGAB</dt><dd id="m-aceptados">0</dd></div>
-        <div><dt>Velocidad</dt><dd id="m-velocidad">0 <small>est/s</small></dd></div>
-        <div><dt>Transcurrido</dt><dd id="m-tiempo">0:00</dd></div>
-        <div><dt>Tiempo restante</dt><dd id="m-eta">—</dd></div>
-        <div><dt>Lotes ok / fallidos</dt><dd id="m-lotes">0 / 0</dd></div>
-      </dl>
-
-      <figure class="grafico">
-        <figcaption>Velocidad acumulada (estudiantes por segundo)</figcaption>
-        <svg id="serie" viewBox="0 0 600 120" preserveAspectRatio="none" role="img" aria-label="Velocidad acumulada en el tiempo"></svg>
-      </figure>
+    <section class="tarjeta" id="v-registrar" role="tabpanel" aria-labelledby="p-registrar" hidden>
+      <h2>Registrar en SAGAB <code>importarMatriculas</code></h2>
+      <form id="f-registro" novalidate autocomplete="off">
+        <fieldset><legend>Aspirante</legend>
+          <div class="rejilla">
+            <label>Nombres<input name="estudianteNombres"><span class="error" data-error="estudianteNombres"></span></label>
+            <label>Apellidos<input name="estudianteApellidos"><span class="error" data-error="estudianteApellidos"></span></label>
+            <label>Cédula<input name="estudianteCedula" inputmode="numeric" maxlength="10"><span class="error" data-error="estudianteCedula"></span></label>
+            <label>Fecha de nacimiento<input name="fechaNacimiento" type="date"><span class="error" data-error="fechaNacimiento"></span></label>
+            <label>Género<select name="genero"><option value="">Seleccione…</option><option value="F">Femenino</option><option value="M">Masculino</option></select><span class="error" data-error="genero"></span></label>
+            <label>Dirección<input name="direccion"><span class="error" data-error="direccion"></span></label>
+          </div>
+        </fieldset>
+        <fieldset><legend>Cupo solicitado</legend>
+          <div class="rejilla">
+            <label>Nivel<input name="nivel" value="1° BGU"><span class="error" data-error="nivel"></span></label>
+            <label>Paralelo<input name="seccion" value="A" maxlength="1"><span class="error" data-error="seccion"></span></label>
+            <label>Año lectivo<input name="anioLectivo" value="2025-2026"><span class="error" data-error="anioLectivo"></span></label>
+          </div>
+        </fieldset>
+        <fieldset><legend>Representante</legend>
+          <div class="rejilla">
+            <label>Nombres<input name="representanteNombres"><span class="error" data-error="representanteNombres"></span></label>
+            <label>Apellidos<input name="representanteApellidos"><span class="error" data-error="representanteApellidos"></span></label>
+            <label>Cédula<input name="representanteCedula" inputmode="numeric" maxlength="10"><span class="error" data-error="representanteCedula"></span></label>
+            <label>Parentesco<select name="parentesco"><option value="">Seleccione…</option><option>Madre</option><option>Padre</option><option>Tutor</option></select><span class="error" data-error="parentesco"></span></label>
+            <label>Correo<input name="representanteEmail" type="email"><span class="error" data-error="representanteEmail"></span></label>
+            <label>Teléfono<input name="representanteTelefono" inputmode="tel" maxlength="10"><span class="error" data-error="representanteTelefono"></span></label>
+            <label>Contacto de emergencia<input name="contactoEmergencia" placeholder="Nombre y teléfono"><span class="error" data-error="contactoEmergencia"></span></label>
+          </div>
+        </fieldset>
+        <div class="acciones">
+          <button class="boton boton--primario" type="submit" disabled>Registrar en SAGAB</button>
+          <button class="boton boton--secundario" type="button" id="ejemplo">Llenar con datos ficticios</button>
+          <label class="casilla"><input type="checkbox" data-fault> Enviar sin validar (para ver el SOAP Fault)</label>
+        </div>
+      </form>
     </section>
 
-    <section class="tarjeta" aria-labelledby="t-lotes">
-      <h2 id="t-lotes">Últimos lotes</h2>
-      <div class="tabla-caja">
-        <table>
-          <thead><tr><th>Lote</th><th>Desde</th><th>Estudiantes</th><th>MB</th><th>Duración</th><th>Intentos</th><th>Resultado</th></tr></thead>
-          <tbody id="lotes"><tr><td colspan="7" class="vacio">Aún no se ha enviado ningún lote.</td></tr></tbody>
-        </table>
+    <section class="tarjeta" id="resultado" aria-live="polite" hidden>
+      <h2>Respuesta de SAGAB <span id="r-estado" class="pildora"></span></h2>
+      <p id="r-mensaje"></p>
+      <dl id="r-datos" class="metricas"></dl>
+      <div class="xml">
+        <figure><figcaption>Sobre SOAP enviado</figcaption><pre id="r-peticion"></pre></figure>
+        <figure><figcaption>Sobre SOAP recibido</figcaption><pre id="r-respuesta"></pre></figure>
       </div>
     </section>
+
+    <div id="v-masiva" role="tabpanel" aria-labelledby="p-masiva" hidden>
+      <section class="tarjeta" aria-labelledby="t-conexion">
+        <h2 id="t-conexion">Parámetros del envío masivo</h2>
+        <form id="formulario" autocomplete="off" novalidate>
+          <div class="rejilla">
+            <label>Operación SOAP
+              <select id="operacion"></select>
+              <small id="ayuda-operacion"></small>
+            </label>
+            <label>Total de estudiantes<input id="total" type="number" min="1" max="1000000" value="200000" required><span class="error" data-error="total"></span></label>
+            <label>Tamaño de lote<input id="tamanoLote" type="number" min="1" value="5000" required><span class="error" data-error="tamanoLote"></span></label>
+            <label>Lotes en paralelo<input id="concurrencia" type="number" min="1" max="8" value="2" required><span class="error" data-error="concurrencia"></span></label>
+            <label>Cédula inicial (rango)<input id="inicio" type="number" min="0" max="5999999" required><span class="error" data-error="inicio"></span></label>
+          </div>
+          <div class="acciones">
+            <button id="iniciar" class="boton boton--primario" type="submit" disabled>Iniciar envío</button>
+            <button id="cancelar" class="boton boton--secundario" type="button" disabled>Cancelar</button>
+            <span class="nota">Datos 100 % ficticios.</span>
+          </div>
+        </form>
+      </section>
+
+      <section class="tarjeta" aria-labelledby="t-progreso">
+        <div class="encabezado">
+          <h2 id="t-progreso">Progreso</h2>
+          <span id="estado" class="pildora pildora--espera">Inactivo</span>
+        </div>
+        <div class="progreso" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-labelledby="t-progreso" id="barra">
+          <div class="progreso__relleno" id="relleno"></div>
+          <span class="progreso__texto" id="porcentaje">0 %</span>
+        </div>
+        <p class="sr" id="anuncio" aria-live="polite"></p>
+
+        <dl class="metricas">
+          <div><dt>Enviados</dt><dd id="m-enviados">0</dd></div>
+          <div><dt>Aceptados por SAGAB</dt><dd id="m-aceptados">0</dd></div>
+          <div><dt>Velocidad</dt><dd id="m-velocidad">0 <small>est/s</small></dd></div>
+          <div><dt>Transcurrido</dt><dd id="m-tiempo">0:00</dd></div>
+          <div><dt>Tiempo restante</dt><dd id="m-eta">—</dd></div>
+          <div><dt>Lotes ok / fallidos</dt><dd id="m-lotes">0 / 0</dd></div>
+        </dl>
+
+        <figure class="grafico">
+          <figcaption>Velocidad acumulada (estudiantes por segundo)</figcaption>
+          <svg id="serie" viewBox="0 0 600 120" preserveAspectRatio="none" role="img" aria-label="Velocidad acumulada en el tiempo"></svg>
+        </figure>
+      </section>
+
+      <section class="tarjeta" aria-labelledby="t-lotes">
+        <h2 id="t-lotes">Últimos lotes</h2>
+        <div class="tabla-caja">
+          <table>
+            <thead><tr><th>Lote</th><th>Desde</th><th>Estudiantes</th><th>MB</th><th>Duración</th><th>Intentos</th><th>Resultado</th></tr></thead>
+            <tbody id="lotes"><tr><td colspan="7" class="vacio">Aún no se ha enviado ningún lote.</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <p id="aviso" class="aviso" role="alert" hidden></p>
   </main>
   <script src="/app.js" type="module"></script>
 </body>

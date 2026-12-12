@@ -9,10 +9,23 @@ export class SagabSoapGateway {
 
   async enviarLote(operacion, estudiantes, senal) {
     const cuerpo = Buffer.from(construirSobre(operacion, estudiantes), 'utf-8');
+    return this.#interpretar(await this.#conSesion(cuerpo, senal), cuerpo.length);
+  }
+
+  /** Envía un sobre ya construido y devuelve la respuesta tal cual (incluidos los SOAP Fault). */
+  async intercambiar(xml) {
+    const respuesta = await this.#conSesion(Buffer.from(xml, 'utf-8'));
+    if (respuesta.status === 401 || respuesta.status === 403) {
+      throw new ErrorAutenticacion('SAGAB rechazó el token o el rol (se requiere ADMIN).');
+    }
+    return respuesta;
+  }
+
+  async #conSesion(cuerpo, senal) {
     for (let renovada = false; ; renovada = true) {
       const respuesta = await this.#publicar(cuerpo, await this.auth.token(), senal);
       if (respuesta.status === 401 && !renovada) { this.auth.invalidar(); continue; } // JWT vencido
-      return this.#interpretar(respuesta, cuerpo.length);
+      return respuesta;
     }
   }
 
