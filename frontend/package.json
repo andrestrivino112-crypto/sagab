@@ -50,10 +50,12 @@
   "pnpm": {
     "overrides": {
       "vite": "6.4.5",
-      "minimatch": "11.0.1"
+      "minimatch": "11.0.12",
+      "tar": "8.1.7"
     }
   },
   "overrides": {
-    "minimatch": "11.0.1"
+    "minimatch": "11.0.12",
+    "tar": "8.1.7"
   }
 }
