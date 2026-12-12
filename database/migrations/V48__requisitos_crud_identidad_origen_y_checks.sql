@@ -58,7 +58,8 @@ ALTER TABLE sagab.estudiante
     ADD CONSTRAINT estudiante_cedula_formato_check
         CHECK (cedula ~ '^[0-9]{10}$') NOT VALID,
     ADD CONSTRAINT estudiante_representante_cedula_check
-        CHECK (representante_cedula ~ '^[0-9]{10}$' AND representante_cedula IS DISTINCT FROM cedula) NOT VALID,
+        CHECK (representante_cedula IS NULL
+               OR (representante_cedula ~ '^[0-9]{10}$' AND representante_cedula IS DISTINCT FROM cedula)) NOT VALID,
     ADD CONSTRAINT estudiante_telefono_check
         CHECK (telefono = '' OR telefono ~ '^(09[0-9]{8}|0[2-7][0-9]{7})$') NOT VALID,
     ADD CONSTRAINT estudiante_representante_telefono_check
@@ -73,3 +74,25 @@ ALTER TABLE sagab.estudiante
 ALTER TABLE sagab.paralelo
     ADD CONSTRAINT paralelo_seccion_check CHECK (seccion ~ '^[A-Z]$') NOT VALID,
     ADD CONSTRAINT paralelo_anio_lectivo_check CHECK (anio_lectivo ~ '^[0-9]{4}-[0-9]{4}$') NOT VALID;
+
+-- 4. Se validan las reglas contra las filas existentes. Si algún dato histórico no
+--    cumple, esa restricción queda NOT VALID (sigue exigiéndose en filas nuevas) y el
+--    simulacro de restauración la reportará hasta que el dato se corrija.
+DO $validar$
+DECLARE
+    r RECORD;
+BEGIN
+    FOR r IN
+        SELECT conrelid::regclass::text AS tabla, conname
+        FROM pg_constraint
+        WHERE contype = 'c' AND NOT convalidated
+          AND conrelid IN ('sagab.estudiante'::regclass, 'sagab.paralelo'::regclass)
+    LOOP
+        BEGIN
+            EXECUTE format('ALTER TABLE %s VALIDATE CONSTRAINT %I', r.tabla, r.conname);
+        EXCEPTION WHEN check_violation THEN
+            RAISE WARNING 'Datos históricos incumplen % en %; queda sin validar.', r.conname, r.tabla;
+        END;
+    END LOOP;
+END
+$validar$;

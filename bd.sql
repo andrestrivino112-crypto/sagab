@@ -2397,7 +2397,7 @@ ALTER TABLE ONLY sagab.entrega_tarea
     ADD CONSTRAINT entrega_tarea_pkey PRIMARY KEY (id_entrega);
 
 ALTER TABLE sagab.estudiante
-    ADD CONSTRAINT estudiante_cedula_formato_check CHECK (((cedula)::text ~ '^[0-9]{10}$'::text)) NOT VALID;
+    ADD CONSTRAINT estudiante_cedula_formato_check CHECK (((cedula)::text ~ '^[0-9]{10}$'::text));
 
 ALTER TABLE ONLY sagab.estudiante
     ADD CONSTRAINT estudiante_cedula_key UNIQUE (cedula);
@@ -2406,7 +2406,7 @@ ALTER TABLE ONLY sagab.estudiante
     ADD CONSTRAINT estudiante_codigo_key UNIQUE (codigo);
 
 ALTER TABLE sagab.estudiante
-    ADD CONSTRAINT estudiante_fecha_nacimiento_check CHECK ((fecha_nacimiento > '1900-01-01'::date)) NOT VALID;
+    ADD CONSTRAINT estudiante_fecha_nacimiento_check CHECK ((fecha_nacimiento > '1900-01-01'::date));
 
 ALTER TABLE ONLY sagab.estudiante
     ADD CONSTRAINT estudiante_id_usuario_key UNIQUE (id_usuario);
@@ -2415,19 +2415,19 @@ ALTER TABLE ONLY sagab.estudiante
     ADD CONSTRAINT estudiante_pkey PRIMARY KEY (id_estudiante);
 
 ALTER TABLE sagab.estudiante
-    ADD CONSTRAINT estudiante_representante_cedula_check CHECK ((((representante_cedula)::text ~ '^[0-9]{10}$'::text) AND ((representante_cedula)::text IS DISTINCT FROM (cedula)::text))) NOT VALID;
+    ADD CONSTRAINT estudiante_representante_cedula_check CHECK (((representante_cedula IS NULL) OR ((((representante_cedula)::text ~ '^[0-9]{10}$'::text) AND ((representante_cedula)::text IS DISTINCT FROM (cedula)::text)))));
 
 ALTER TABLE sagab.estudiante
-    ADD CONSTRAINT estudiante_representante_email_check CHECK (((representante_email)::text ~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$'::text)) NOT VALID;
+    ADD CONSTRAINT estudiante_representante_email_check CHECK (((representante_email)::text ~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$'::text));
 
 ALTER TABLE sagab.estudiante
-    ADD CONSTRAINT estudiante_representante_telefono_check CHECK (((representante_telefono)::text ~ '^(09[0-9]{8}|0[2-7][0-9]{7})$'::text)) NOT VALID;
+    ADD CONSTRAINT estudiante_representante_telefono_check CHECK (((representante_telefono)::text ~ '^(09[0-9]{8}|0[2-7][0-9]{7})$'::text));
 
 ALTER TABLE sagab.estudiante
-    ADD CONSTRAINT estudiante_telefono_check CHECK ((((telefono)::text = ''::text) OR ((telefono)::text ~ '^(09[0-9]{8}|0[2-7][0-9]{7})$'::text))) NOT VALID;
+    ADD CONSTRAINT estudiante_telefono_check CHECK ((((telefono)::text = ''::text) OR ((telefono)::text ~ '^(09[0-9]{8}|0[2-7][0-9]{7})$'::text)));
 
 ALTER TABLE sagab.estudiante
-    ADD CONSTRAINT estudiante_tipo_sangre_check CHECK (((tipo_sangre)::text = ANY ((ARRAY[''::character varying, 'A+'::character varying, 'A-'::character varying, 'B+'::character varying, 'B-'::character varying, 'AB+'::character varying, 'AB-'::character varying, 'O+'::character varying, 'O-'::character varying])::text[]))) NOT VALID;
+    ADD CONSTRAINT estudiante_tipo_sangre_check CHECK (((tipo_sangre)::text = ANY ((ARRAY[''::character varying, 'A+'::character varying, 'A-'::character varying, 'B+'::character varying, 'B-'::character varying, 'AB+'::character varying, 'AB-'::character varying, 'O+'::character varying, 'O-'::character varying])::text[])));
 
 ALTER TABLE ONLY sagab.evaluacion_archivo
     ADD CONSTRAINT evaluacion_archivo_clave_key UNIQUE (clave);
@@ -2547,7 +2547,7 @@ ALTER TABLE ONLY sagab.pago
     ADD CONSTRAINT pago_pkey PRIMARY KEY (id_pago);
 
 ALTER TABLE sagab.paralelo
-    ADD CONSTRAINT paralelo_anio_lectivo_check CHECK (((anio_lectivo)::text ~ '^[0-9]{4}-[0-9]{4}$'::text)) NOT VALID;
+    ADD CONSTRAINT paralelo_anio_lectivo_check CHECK (((anio_lectivo)::text ~ '^[0-9]{4}-[0-9]{4}$'::text));
 
 ALTER TABLE ONLY sagab.paralelo
     ADD CONSTRAINT paralelo_nivel_seccion_anio_lectivo_key UNIQUE (nivel, seccion, anio_lectivo);
@@ -2556,7 +2556,7 @@ ALTER TABLE ONLY sagab.paralelo
     ADD CONSTRAINT paralelo_pkey PRIMARY KEY (id_paralelo);
 
 ALTER TABLE sagab.paralelo
-    ADD CONSTRAINT paralelo_seccion_check CHECK (((seccion)::text ~ '^[A-Z]$'::text)) NOT VALID;
+    ADD CONSTRAINT paralelo_seccion_check CHECK (((seccion)::text ~ '^[A-Z]$'::text));
 
 ALTER TABLE ONLY sagab.periodo_academico
     ADD CONSTRAINT periodo_academico_nombre_anio_lectivo_key UNIQUE (nombre, anio_lectivo);
