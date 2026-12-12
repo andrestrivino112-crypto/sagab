@@ -93,6 +93,8 @@ jobs:
       # El runner trae un cliente 16; pg_dump debe ser de la misma versión mayor que el servidor.
       - name: Use the PostgreSQL 17 client tools
         run: |
+          # Los repositorios de terceros del runner fallan a veces con 403 y aquí no se usan.
+          sudo rm -f /etc/apt/sources.list.d/microsoft* /etc/apt/sources.list.d/azure*
           sudo apt-get update -qq
           sudo apt-get install -y -qq postgresql-common
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
