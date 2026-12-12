@@ -14,6 +14,11 @@ import { TopBar } from "../components/TopBar";
 import { useToast } from "../components/Toast";
 import { useAsignaciones } from "../hooks/useAsignaciones";
 import { ClaseActivaDocente } from "../components/ClaseActivaDocente";
+import { z } from "zod";
+import type { UseFormReturn } from "react-hook-form";
+import { Campo, CONTROL, MensajeError } from "../../forms/Campo";
+import * as reglas from "../../forms/reglas";
+import { aplicarErroresApi, useFormulario } from "../../forms/useFormulario";
 
 const ESTADO_BADGE: Record<EntregaResponse["estado"], { v: "success" | "warning" | "error" | "info"; label: string }> = {
   PENDIENTE: { v: "info", label: "Pendiente" },
@@ -26,6 +31,58 @@ function toDatetimeLocalValue(iso: string): string {
   const d = new Date(iso);
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+const esquemaTarea = z.object({
+  titulo: reglas.texto(3, 150),
+  descripcion: reglas.opcional(1000),
+  fechaLimite: z.string().min(1, "Campo obligatorio")
+    .refine(v => v === "" || new Date(v).getTime() > Date.now(), "La fecha límite debe ser futura"),
+  parcial: z.string(),
+  puntaje: reglas.numero(0.01, 100),
+});
+type TareaDatos = z.infer<typeof esquemaTarea>;
+const TAREA_VACIA: TareaDatos = { titulo: "", descripcion: "", fechaLimite: "", parcial: "1", puntaje: "10" };
+
+const esquemaAdjunto = z.object({
+  nombre: reglas.texto(3, 150),
+  archivo: z.custom<File | null>().refine(Boolean, "Seleccione un archivo"),
+});
+
+const esquemaRevision = z.object({
+  nota: z.string().refine(v => v.trim() === "" || (reglas.aNumero(v) >= 1 && reglas.aNumero(v) <= 10),
+    "La nota debe estar entre 1 y 10"),
+  observacion: reglas.opcional(500),
+});
+
+/** Campos comunes para publicar y editar un deber. */
+function CamposTarea({ form, fechaMinima }: { form: UseFormReturn<TareaDatos>; fechaMinima: string }) {
+  const { register, formState: { errors } } = form;
+  return (
+    <>
+      <Campo label="Título" error={errors.titulo?.message}>
+        <input maxLength={150} placeholder="Ej. Ensayo sobre la Revolución Industrial" className={CONTROL} {...register("titulo")} />
+      </Campo>
+      <Campo label="Descripción (opcional)" error={errors.descripcion?.message}>
+        <textarea maxLength={1000} rows={2} className={CONTROL} {...register("descripcion")} />
+      </Campo>
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+        <Campo label="Fecha límite" error={errors.fechaLimite?.message} className="min-w-0 flex-1 sm:min-w-[200px] sm:max-w-xs">
+          <input type="datetime-local" min={fechaMinima} className={CONTROL} {...register("fechaLimite")} />
+        </Campo>
+        <Campo label="Parcial" className="w-full sm:max-w-[140px]">
+          <select className={CONTROL} {...register("parcial")}>
+            <option value="1">1er parcial</option>
+            <option value="2">2do parcial</option>
+            <option value="3">3er parcial</option>
+          </select>
+        </Campo>
+        <Campo label="Puntaje" error={errors.puntaje?.message} className="w-full sm:max-w-[130px]">
+          <input inputMode="decimal" className={CONTROL} {...register("puntaje")} />
+        </Campo>
+      </div>
+    </>
+  );
 }
 
 export function TareasView({ soloLectura = false }: { soloLectura?: boolean }) {
@@ -46,34 +103,28 @@ export function TareasView({ soloLectura = false }: { soloLectura?: boolean }) {
   const [confirmacion, setConfirmacion] = useState<string | null>(null);
 
   const [mostrarForm, setMostrarForm] = useState(false);
-  const [titulo, setTitulo] = useState("");
-  const [descripcion, setDescripcion] = useState("");
-  const [fechaLimite, setFechaLimite] = useState("");
-  const [parcial, setParcial] = useState<1 | 2 | 3>(1);
-  const [puntaje, setPuntaje] = useState("10");
+  const crearForm = useFormulario(esquemaTarea, TAREA_VACIA);
+  const { reset: resetCrear } = crearForm;
   const [guardando, setGuardando] = useState(false);
 
   const [editando, setEditando] = useState<TareaResponse | null>(null);
-  const [editTitulo, setEditTitulo] = useState("");
-  const [editDescripcion, setEditDescripcion] = useState("");
-  const [editFechaLimite, setEditFechaLimite] = useState("");
-  const [editParcial, setEditParcial] = useState<1 | 2 | 3>(1);
-  const [editPuntaje, setEditPuntaje] = useState("10");
+  const editarForm = useFormulario(esquemaTarea, TAREA_VACIA, { mode: "all" });
+  const { reset: resetEditar } = editarForm;
   const [guardandoEdicion, setGuardandoEdicion] = useState(false);
 
   const [eliminando, setEliminando] = useState<TareaResponse | null>(null);
   const [borrando, setBorrando] = useState(false);
 
   const [adjuntos, setAdjuntos] = useState<AdjuntoTareaResponse[]>([]);
-  const [nombreAdjunto, setNombreAdjunto] = useState("");
-  const [archivoAdjunto, setArchivoAdjunto] = useState<File | null>(null);
+  const adjuntoForm = useFormulario(esquemaAdjunto, { nombre: "", archivo: null });
+  const { reset: resetAdjunto } = adjuntoForm;
   const [subiendoAdjunto, setSubiendoAdjunto] = useState(false);
   const [eliminandoAdjuntoId, setEliminandoAdjuntoId] = useState<number | null>(null);
   const [adjuntoUploadKey, setAdjuntoUploadKey] = useState(0);
 
   const [calificando, setCalificando] = useState<EntregaResponse | null>(null);
-  const [notaInput, setNotaInput] = useState("");
-  const [observacionInput, setObservacionInput] = useState("");
+  const revisionForm = useFormulario(esquemaRevision, { nota: "", observacion: "" }, { mode: "all" });
+  const { reset: resetRevision } = revisionForm;
   const [guardandoRevision, setGuardandoRevision] = useState(false);
   const solicitudTareas = useRef(0);
   const solicitudEntregas = useRef(0);
@@ -92,7 +143,7 @@ export function TareasView({ soloLectura = false }: { soloLectura?: boolean }) {
   }, []);
 
   const limpiarCreacion = () => {
-    setTitulo(""); setDescripcion(""); setFechaLimite(""); setParcial(1); setPuntaje("10"); setMostrarForm(false);
+    resetCrear(TAREA_VACIA); setMostrarForm(false);
   };
 
   const cargarTareas = useCallback(async (idPreferida?: number) => {
@@ -154,93 +205,70 @@ export function TareasView({ soloLectura = false }: { soloLectura?: boolean }) {
     setTareas([]); setIdTareaSel(null); setEntregas([]); setAdjuntos([]);
     setLoading(false); setLoadingEntregas(false); setLoadingAdjuntos(false);
     setErrorApi(null); setErrorEntregas(null); setErrorAdjuntos(null); setConfirmacion(null);
-    setMostrarForm(false); setTitulo(""); setDescripcion(""); setFechaLimite(""); setParcial(1); setPuntaje("10");
-    setEditando(null); setEditTitulo(""); setEditDescripcion(""); setEditFechaLimite(""); setEditParcial(1); setEditPuntaje("10");
-    setEliminando(null); setCalificando(null); setNotaInput(""); setObservacionInput("");
-    setNombreAdjunto(""); setArchivoAdjunto(null); setAdjuntoUploadKey(k => k + 1);
+    setMostrarForm(false); resetCrear(TAREA_VACIA);
+    setEditando(null); resetEditar(TAREA_VACIA);
+    setEliminando(null); setCalificando(null); resetRevision();
+    resetAdjunto(); setAdjuntoUploadKey(k => k + 1);
     if (idAsignacion != null) void cargarTareas();
     return invalidarTodasLasSolicitudes;
-  }, [cargarTareas, idAsignacion, invalidarTodasLasSolicitudes]);
+  }, [cargarTareas, idAsignacion, invalidarTodasLasSolicitudes, resetAdjunto, resetCrear, resetEditar, resetRevision]);
 
   useEffect(() => {
     invalidarSolicitudesDeDetalle();
     setEntregas([]); setAdjuntos([]);
     setLoadingEntregas(false); setLoadingAdjuntos(false);
     setErrorEntregas(null); setErrorAdjuntos(null);
-    setEditando(null); setEditTitulo(""); setEditDescripcion(""); setEditFechaLimite(""); setEditParcial(1); setEditPuntaje("10");
-    setEliminando(null); setCalificando(null); setNotaInput(""); setObservacionInput("");
-    setNombreAdjunto(""); setArchivoAdjunto(null); setAdjuntoUploadKey(k => k + 1);
+    setEditando(null); resetEditar(TAREA_VACIA);
+    setEliminando(null); setCalificando(null); resetRevision();
+    resetAdjunto(); setAdjuntoUploadKey(k => k + 1);
     if (idTareaSel != null) {
       void cargarEntregas(idTareaSel);
       void cargarAdjuntos(idTareaSel);
     }
     return invalidarSolicitudesDeDetalle;
-  }, [cargarAdjuntos, cargarEntregas, idTareaSel, invalidarSolicitudesDeDetalle]);
+  }, [cargarAdjuntos, cargarEntregas, idTareaSel, invalidarSolicitudesDeDetalle, resetAdjunto, resetEditar, resetRevision]);
 
-  const crearTarea = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!asignacion || !titulo.trim() || !fechaLimite) return;
-    const puntajeNum = Number(puntaje);
-    if (!Number.isFinite(puntajeNum) || puntajeNum < 0.01) {
-      toast.error("El puntaje debe ser un número mayor que cero.");
-      return;
-    }
-    const fechaLimiteMs = new Date(fechaLimite).getTime();
-    if (!Number.isFinite(fechaLimiteMs) || fechaLimiteMs <= Date.now()) {
-      toast.error("La fecha límite debe ser futura.");
-      return;
-    }
+  const crearTarea = (evento?: React.BaseSyntheticEvent) => crearForm.handleSubmit(async datos => {
+    if (!asignacion) return;
     setGuardando(true);
     try {
-      const creada = await tareasApi.crear(asignacion.idAsignacion, titulo.trim(), descripcion.trim() || undefined,
-        new Date(fechaLimite).toISOString(), parcial, puntajeNum);
+      const creada = await tareasApi.crear(asignacion.idAsignacion, datos.titulo.trim(), datos.descripcion.trim() || undefined,
+        new Date(datos.fechaLimite).toISOString(), Number(datos.parcial) as 1 | 2 | 3, reglas.aNumero(datos.puntaje));
       toast.success("Deber publicado correctamente");
       setConfirmacion(`Deber “${creada.titulo}” publicado correctamente.`);
       limpiarCreacion();
       await cargarTareas(creada.idTarea);
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "No se pudo publicar el deber.");
+      toast.error(aplicarErroresApi(crearForm, err, {}, "No se pudo publicar el deber."));
     } finally {
       setGuardando(false);
     }
-  };
+  })(evento);
 
   const abrirEditar = (t: TareaResponse) => {
     setEditando(t);
-    setEditTitulo(t.titulo);
-    setEditDescripcion(t.descripcion ?? "");
-    setEditFechaLimite(toDatetimeLocalValue(t.fechaLimite));
-    setEditParcial(t.parcial);
-    setEditPuntaje(String(t.puntaje));
+    resetEditar({
+      titulo: t.titulo, descripcion: t.descripcion ?? "", fechaLimite: toDatetimeLocalValue(t.fechaLimite),
+      parcial: String(t.parcial), puntaje: String(t.puntaje),
+    });
   };
 
-  const guardarEdicion = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editando || !editTitulo.trim() || !editFechaLimite) return;
-    const puntajeNum = Number(editPuntaje);
-    if (!Number.isFinite(puntajeNum) || puntajeNum < 0.01) {
-      toast.error("El puntaje debe ser un número mayor que cero.");
-      return;
-    }
-    const fechaLimiteMs = new Date(editFechaLimite).getTime();
-    if (!Number.isFinite(fechaLimiteMs) || fechaLimiteMs <= Date.now()) {
-      toast.error("La fecha límite debe ser futura.");
-      return;
-    }
+  const guardarEdicion = (evento?: React.BaseSyntheticEvent) => editarForm.handleSubmit(async datos => {
+    if (!editando) return;
     setGuardandoEdicion(true);
     try {
-      const actualizada = await tareasApi.editar(editando.idTarea, editTitulo.trim(), editDescripcion.trim() || undefined,
-        new Date(editFechaLimite).toISOString(), editParcial, puntajeNum);
+      const actualizada = await tareasApi.editar(editando.idTarea, datos.titulo.trim(), datos.descripcion.trim() || undefined,
+        new Date(datos.fechaLimite).toISOString(), Number(datos.parcial) as 1 | 2 | 3, reglas.aNumero(datos.puntaje));
       toast.success("Deber actualizado correctamente");
       setConfirmacion(`Deber “${actualizada.titulo}” actualizado correctamente.`);
       setEditando(null);
       await cargarTareas(actualizada.idTarea);
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "No se pudo actualizar el deber.");
+      toast.error(aplicarErroresApi(editarForm, err, {}, "No se pudo actualizar el deber."));
     } finally {
       setGuardandoEdicion(false);
     }
-  };
+  })(evento);
 
   const eliminarTarea = async () => {
     if (!eliminando) return;
@@ -259,23 +287,22 @@ export function TareasView({ soloLectura = false }: { soloLectura?: boolean }) {
     }
   };
 
-  const subirAdjunto = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (idTareaSel == null || !archivoAdjunto || !nombreAdjunto.trim()) return;
+  const subirAdjunto = (evento?: React.BaseSyntheticEvent) => adjuntoForm.handleSubmit(async ({ nombre, archivo }) => {
+    if (idTareaSel == null || !archivo) return;
     setSubiendoAdjunto(true);
     try {
-      await tareasApi.subirAdjunto(idTareaSel, nombreAdjunto.trim(), archivoAdjunto);
+      await tareasApi.subirAdjunto(idTareaSel, nombre.trim(), archivo);
       toast.success("Material de apoyo publicado");
-      setConfirmacion(`Material “${nombreAdjunto.trim()}” publicado correctamente.`);
-      setNombreAdjunto(""); setArchivoAdjunto(null);
+      setConfirmacion(`Material “${nombre.trim()}” publicado correctamente.`);
+      resetAdjunto();
       setAdjuntoUploadKey(k => k + 1);
       await cargarAdjuntos(idTareaSel);
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "No se pudo publicar el material de apoyo.");
+      toast.error(aplicarErroresApi(adjuntoForm, err, {}, "No se pudo publicar el material de apoyo."));
     } finally {
       setSubiendoAdjunto(false);
     }
-  };
+  })(evento);
 
   const descargarAdjunto = async (idAdjunto: number) => {
     try {
@@ -301,32 +328,26 @@ export function TareasView({ soloLectura = false }: { soloLectura?: boolean }) {
 
   const abrirCalificar = (en: EntregaResponse) => {
     setCalificando(en);
-    setNotaInput(en.nota != null ? String(en.nota) : "");
-    setObservacionInput(en.observacionDocente ?? "");
+    resetRevision({ nota: en.nota != null ? String(en.nota) : "", observacion: en.observacionDocente ?? "" });
   };
 
-  const guardarRevision = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const guardarRevision = (evento?: React.BaseSyntheticEvent) => revisionForm.handleSubmit(async datos => {
     if (!calificando) return;
-    const nota = notaInput.trim() === "" ? undefined : Number(notaInput);
-    if (nota !== undefined && (Number.isNaN(nota) || nota < 1 || nota > 10)) {
-      toast.error("La nota debe estar entre 1 y 10.");
-      return;
-    }
     setGuardandoRevision(true);
     try {
-      await tareasApi.revisar(calificando.idEntrega, observacionInput.trim() || undefined, nota);
+      await tareasApi.revisar(calificando.idEntrega, datos.observacion.trim() || undefined,
+        datos.nota.trim() === "" ? undefined : reglas.aNumero(datos.nota));
       toast.success("Entrega calificada correctamente");
       setConfirmacion(`Entrega de ${calificando.estudiante} calificada correctamente.`);
       setCalificando(null);
-      setNotaInput(""); setObservacionInput("");
+      resetRevision();
       if (idTareaSel != null) await cargarEntregas(idTareaSel);
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "No se pudo calificar la entrega.");
+      toast.error(aplicarErroresApi(revisionForm, err, {}, "No se pudo calificar la entrega."));
     } finally {
       setGuardandoRevision(false);
     }
-  };
+  })(evento);
 
   const descargar = async (idEntrega: number) => {
     try {
@@ -393,42 +414,9 @@ export function TareasView({ soloLectura = false }: { soloLectura?: boolean }) {
         )}
 
         {!soloLectura && mostrarForm && asignacion && (
-          <form onSubmit={crearTarea} className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 mb-4 space-y-3">
-            <div>
-              <label htmlFor="tarea-titulo" className="block text-[10px] font-semibold text-gray-600 uppercase tracking-widest mb-1">Título</label>
-              <input id="tarea-titulo" value={titulo} onChange={e => setTitulo(e.target.value)} required maxLength={150}
-                placeholder="Ej. Ensayo sobre la Revolución Industrial"
-                className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6]" />
-            </div>
-            <div>
-              <label htmlFor="tarea-desc" className="block text-[10px] font-semibold text-gray-600 uppercase tracking-widest mb-1">Descripción (opcional)</label>
-              <textarea id="tarea-desc" value={descripcion} onChange={e => setDescripcion(e.target.value)} maxLength={1000} rows={2}
-                className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6]" />
-            </div>
-            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-              <div className="min-w-0 flex-1 sm:min-w-[200px] sm:max-w-xs">
-                <label htmlFor="tarea-fecha" className="block text-[10px] font-semibold text-gray-600 uppercase tracking-widest mb-1">Fecha límite</label>
-                <input id="tarea-fecha" type="datetime-local" value={fechaLimite} min={fechaMinima}
-                  onChange={e => setFechaLimite(e.target.value)} required
-                  className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6]" />
-              </div>
-              <div className="w-full sm:max-w-[140px]">
-                <label htmlFor="tarea-parcial" className="block text-[10px] font-semibold text-gray-600 uppercase tracking-widest mb-1">Parcial</label>
-                <select id="tarea-parcial" value={parcial} onChange={e => setParcial(Number(e.target.value) as 1 | 2 | 3)}
-                  className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6] bg-white">
-                  <option value={1}>1er parcial</option>
-                  <option value={2}>2do parcial</option>
-                  <option value={3}>3er parcial</option>
-                </select>
-              </div>
-              <div className="w-full sm:max-w-[110px]">
-                <label htmlFor="tarea-puntaje" className="block text-[10px] font-semibold text-gray-600 uppercase tracking-widest mb-1">Puntaje</label>
-                <input id="tarea-puntaje" type="number" min={0.01} step={0.01} value={puntaje}
-                  onChange={e => setPuntaje(e.target.value)} required
-                  className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6]" />
-              </div>
-            </div>
-            <Btn disabled={guardando}>
+          <form noValidate onSubmit={crearTarea} className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 mb-4 space-y-3">
+            <CamposTarea form={crearForm} fechaMinima={fechaMinima} />
+            <Btn disabled={guardando || !crearForm.formState.isValid}>
               {guardando ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Send size={14} aria-hidden="true" />}
               Publicar deber
             </Btn>
@@ -553,19 +541,18 @@ export function TareasView({ soloLectura = false }: { soloLectura?: boolean }) {
           <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 mt-4">
             <p className="text-xs font-semibold text-gray-600 uppercase tracking-widest mb-3">Material de apoyo — {tareaSel.titulo}</p>
             {!soloLectura && (
-              <form onSubmit={subirAdjunto} className="flex flex-wrap items-end gap-3 mb-4">
-                <div className="flex-1 min-w-[200px]">
-                  <label htmlFor="adjunto-nombre" className="block text-[10px] font-semibold text-gray-600 uppercase tracking-widest mb-1">Nombre</label>
-                  <input id="adjunto-nombre" value={nombreAdjunto} onChange={e => setNombreAdjunto(e.target.value)} maxLength={150}
-                    placeholder="Ej. Guía de referencia"
-                    className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6]" />
-                </div>
+              <form noValidate onSubmit={subirAdjunto} className="flex flex-wrap items-end gap-3 mb-4">
+                <Campo label="Nombre" error={adjuntoForm.formState.errors.nombre?.message} className="flex-1 min-w-[200px]">
+                  <input maxLength={150} placeholder="Ej. Guía de referencia" className={CONTROL} {...adjuntoForm.register("nombre")} />
+                </Campo>
                 <div className="min-w-[240px]">
                   <FileUpload key={adjuntoUploadKey}
                     accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.zip,.rar,.jpg,.jpeg,.png,.webp,.gif,.mp4,.mp3" maxSizeMb={15}
-                    onFileSelected={setArchivoAdjunto} disabled={subiendoAdjunto} label="Adjuntar archivo" />
+                    onFileSelected={f => adjuntoForm.setValue("archivo", f, { shouldValidate: true, shouldDirty: true })}
+                    disabled={subiendoAdjunto} label="Adjuntar archivo" />
+                  <MensajeError>{adjuntoForm.formState.errors.archivo?.message}</MensajeError>
                 </div>
-                <Btn disabled={subiendoAdjunto || !archivoAdjunto || !nombreAdjunto.trim()}>
+                <Btn disabled={subiendoAdjunto || !adjuntoForm.formState.isValid}>
                   {subiendoAdjunto ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Paperclip size={14} aria-hidden="true" />}
                   Publicar
                 </Btn>
@@ -609,43 +596,11 @@ export function TareasView({ soloLectura = false }: { soloLectura?: boolean }) {
 
       {editando && (
         <Modal title={`Editar deber — ${editando.titulo}`} onClose={() => setEditando(null)} size="md">
-          <form onSubmit={guardarEdicion} className="space-y-3">
-            <div>
-              <label htmlFor="edit-titulo" className="block text-[10px] font-semibold text-gray-600 uppercase tracking-widest mb-1">Título</label>
-              <input id="edit-titulo" value={editTitulo} onChange={e => setEditTitulo(e.target.value)} required maxLength={150}
-                className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6]" />
-            </div>
-            <div>
-              <label htmlFor="edit-desc" className="block text-[10px] font-semibold text-gray-600 uppercase tracking-widest mb-1">Descripción (opcional)</label>
-              <textarea id="edit-desc" value={editDescripcion} onChange={e => setEditDescripcion(e.target.value)} maxLength={1000} rows={2}
-                className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6]" />
-            </div>
-            <div className="flex gap-3 flex-wrap">
-              <div className="max-w-xs flex-1 min-w-[200px]">
-                <label htmlFor="edit-fecha" className="block text-[10px] font-semibold text-gray-600 uppercase tracking-widest mb-1">Fecha límite</label>
-                <input id="edit-fecha" type="datetime-local" value={editFechaLimite} min={fechaMinima}
-                  onChange={e => setEditFechaLimite(e.target.value)} required
-                  className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6]" />
-              </div>
-              <div className="max-w-[140px]">
-                <label htmlFor="edit-parcial" className="block text-[10px] font-semibold text-gray-600 uppercase tracking-widest mb-1">Parcial</label>
-                <select id="edit-parcial" value={editParcial} onChange={e => setEditParcial(Number(e.target.value) as 1 | 2 | 3)}
-                  className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6] bg-white">
-                  <option value={1}>1er parcial</option>
-                  <option value={2}>2do parcial</option>
-                  <option value={3}>3er parcial</option>
-                </select>
-              </div>
-              <div className="max-w-[110px]">
-                <label htmlFor="edit-puntaje" className="block text-[10px] font-semibold text-gray-600 uppercase tracking-widest mb-1">Puntaje</label>
-                <input id="edit-puntaje" type="number" min={0.01} step={0.01} value={editPuntaje}
-                  onChange={e => setEditPuntaje(e.target.value)} required
-                  className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6]" />
-              </div>
-            </div>
+          <form noValidate onSubmit={guardarEdicion} className="space-y-3">
+            <CamposTarea form={editarForm} fechaMinima={fechaMinima} />
             <div className="flex items-center justify-end gap-2 pt-1">
               <Btn type="button" variant="secondary" onClick={() => setEditando(null)}>Cancelar</Btn>
-              <Btn disabled={guardandoEdicion}>
+              <Btn disabled={guardandoEdicion || !editarForm.formState.isValid}>
                 {guardandoEdicion ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <CheckCircle2 size={14} aria-hidden="true" />}
                 Guardar cambios
               </Btn>
@@ -673,26 +628,16 @@ export function TareasView({ soloLectura = false }: { soloLectura?: boolean }) {
 
       {calificando && (
         <Modal title={`Calificar entrega — ${calificando.estudiante}`} onClose={() => setCalificando(null)} size="sm">
-          <form onSubmit={guardarRevision} className="space-y-3">
-            <div>
-              <label htmlFor="revision-nota" className="block text-[10px] font-semibold text-gray-600 uppercase tracking-widest mb-1">
-                Nota (1.0 – 10.0, opcional)
-              </label>
-              <input id="revision-nota" type="number" min={1} max={10} step={0.1} value={notaInput}
-                onChange={e => setNotaInput(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6]" />
-            </div>
-            <div>
-              <label htmlFor="revision-obs" className="block text-[10px] font-semibold text-gray-600 uppercase tracking-widest mb-1">
-                Observación (opcional)
-              </label>
-              <textarea id="revision-obs" value={observacionInput} onChange={e => setObservacionInput(e.target.value)}
-                maxLength={500} rows={3}
-                className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6]" />
-            </div>
+          <form noValidate onSubmit={guardarRevision} className="space-y-3">
+            <Campo label="Nota (1.0 – 10.0, opcional)" error={revisionForm.formState.errors.nota?.message}>
+              <input inputMode="decimal" className={CONTROL} {...revisionForm.register("nota")} />
+            </Campo>
+            <Campo label="Observación (opcional)" error={revisionForm.formState.errors.observacion?.message}>
+              <textarea maxLength={500} rows={3} className={CONTROL} {...revisionForm.register("observacion")} />
+            </Campo>
             <div className="flex items-center justify-end gap-2 pt-1">
               <Btn type="button" variant="secondary" onClick={() => setCalificando(null)}>Cancelar</Btn>
-              <Btn disabled={guardandoRevision}>
+              <Btn disabled={guardandoRevision || !revisionForm.formState.isValid}>
                 {guardandoRevision ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <CheckCircle2 size={14} aria-hidden="true" />}
                 Guardar calificación
               </Btn>

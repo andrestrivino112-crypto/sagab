@@ -1,5 +1,9 @@
 import { useCallback, useState } from "react";
 import { ArrowLeft, Download } from "lucide-react";
+import { z } from "zod";
+import { Campo, CONTROL, MensajeError } from "../../forms/Campo";
+import { aNumero, numero, opcional } from "../../forms/reglas";
+import { aplicarErroresApi, useFormulario } from "../../forms/useFormulario";
 import { Btn } from "../../app/components/Btn";
 import { Modal } from "../../app/components/Modal";
 import { evaluations, evaluationError, inputClass, type Attempt, type Evaluation } from "./api";
@@ -16,13 +20,11 @@ export function EvaluationResults({ evaluacion, onClose }: { evaluacion: Evaluat
   const { datos, error: errorConsulta, cargando, actualizar: cargar } = usePagina(buscar, pagina, setPagina);
   const [error, setError] = useState<string | null>(null);
   const [revision, setRevision] = useState<Attempt | null>(null);
-  const [puntos, setPuntos] = useState<Record<string, number>>({});
-  const [observacion, setObservacion] = useState("");
   const [ocupado, setOcupado] = useState(false);
   const [confirmarPublicacion, setConfirmarPublicacion] = useState(false);
   const abrir = async (id: number) => {
     setError(null);
-    try { const intento = await evaluations.revision(id); setRevision(intento); setPuntos(Object.fromEntries(intento.pendientes.map(p => [p, 0]))); setObservacion(""); }
+    try { const intento = await evaluations.revision(id); setRevision(intento); }
     catch (e) { setError(evaluationError(e)); }
   };
   const exportar = async (formato: "csv" | "pdf") => {
@@ -48,10 +50,49 @@ export function EvaluationResults({ evaluacion, onClose }: { evaluacion: Evaluat
       <Paginacion pagina={pagina} totalPaginas={datos.totalPaginas} onChange={setPagina} />
       <div className="grid gap-5 lg:grid-cols-2"><div className="rounded-2xl border border-slate-200 bg-white p-5"><h2 className="font-semibold text-[#143A5A]">Distribución de notas oficiales</h2>{Object.entries(datos.totales.distribucion).map(([rango, cantidad]) => <div key={rango} className="mt-4"><div className="flex justify-between text-sm"><span>{rango}</span><span>{cantidad}</span></div><progress className="mt-1 h-3 w-full accent-sky-700" value={cantidad} max={Math.max(1, datos.totales.estudiantes)} /></div>)}</div><div className="rounded-2xl border border-slate-200 bg-white p-5"><h2 className="font-semibold text-[#143A5A]">Preguntas con mayor dificultad</h2>{[...datos.preguntas].sort((a, b) => b.falladas - a.falladas).map(p => <p key={p.idPregunta} className="mt-3 text-sm text-slate-600"><span className="font-semibold text-slate-800">{p.falladas}/{p.corregidas}</span> · {p.enunciado}</p>)}</div></div>
     </>}
-    {revision && <Modal title={`Intento ${revision.numero} · ${revision.titulo}`} onClose={() => !ocupado && setRevision(null)} size="lg"><form className="space-y-5" onSubmit={e => { e.preventDefault(); setOcupado(true); void evaluations.revisar(revision.idIntento, puntos, observacion).then(() => { setRevision(null); return cargar(); }).catch(e => setError(evaluationError(e))).finally(() => setOcupado(false)); }}>
-      {revision.preguntas.map((p, index) => <div className="rounded-xl border border-slate-200 p-4" key={p.id}><p className="mb-3 font-medium">{index + 1}. {p.enunciado} <span className="text-xs text-slate-500">({p.puntos} puntos)</span></p><QuestionAnswer question={p} value={revision.respuestas[p.id] ?? []} onChange={() => {}} disabled intento={revision.idIntento} />{revision.pendientes.includes(p.id) ? <label className="mt-3 block text-sm font-semibold">Puntos concedidos<input className={`${inputClass} mt-1`} type="number" min="0" max={p.puntos} step="0.01" required value={puntos[p.id] ?? 0} onChange={e => setPuntos(actual => ({ ...actual, [p.id]: Number(e.target.value) }))} /></label> : <p className="mt-3 text-sm text-sky-700">Puntaje: {revision.puntos[p.id] ?? "Pendiente"}</p>}</div>)}
-      {revision.pendientes.length > 0 && <><label className="block text-sm font-medium">Observación<textarea className={`${inputClass} mt-1`} maxLength={500} value={observacion} onChange={e => setObservacion(e.target.value)} /></label><Btn disabled={ocupado}>Confirmar revisión completa</Btn></>}
-    </form></Modal>}
+    {revision && <Modal title={`Intento ${revision.numero} · ${revision.titulo}`} onClose={() => !ocupado && setRevision(null)} size="lg">
+      <RevisionIntento intento={revision} ocupado={ocupado} onConfirmar={async (puntos, observacion) => {
+        setOcupado(true);
+        try { await evaluations.revisar(revision.idIntento, puntos, observacion); setRevision(null); cargar(); return null; }
+        catch (e) { setError(evaluationError(e)); return e; }
+        finally { setOcupado(false); }
+      }} />
+    </Modal>}
     {confirmarPublicacion && <Modal title="Publicar resultados" onClose={() => !ocupado && setConfirmarPublicacion(false)}><p className="mb-4 text-sm text-slate-600">Se habilitarán los resultados de quienes hayan finalizado todos sus intentos y tengan la revisión completa. Las notas pendientes de revisión seguirán pendientes.</p><Btn type="button" disabled={ocupado} onClick={() => { setOcupado(true); void evaluations.publicarResultados(evaluacion.idEvaluacion).then(() => { setConfirmarPublicacion(false); return cargar(); }).catch(e => setError(evaluationError(e))).finally(() => setOcupado(false)); }}>Confirmar publicación</Btn></Modal>}
   </section>;
+}
+
+function RevisionIntento({ intento, ocupado, onConfirmar }: {
+  intento: Attempt; ocupado: boolean; onConfirmar: (puntos: Record<string, number>, observacion: string) => Promise<unknown>;
+}) {
+  // Un campo por pregunta pendiente, con nombre posicional: los ids no sirven como ruta del formulario.
+  const pendientes = intento.preguntas.filter(p => intento.pendientes.includes(p.id));
+  const esquema = z.object({
+    observacion: opcional(500),
+    ...Object.fromEntries(pendientes.map((p, i) => [`p${i}`, numero(0, p.puntos)])),
+  });
+  const form = useFormulario<Record<string, string>>(esquema as unknown as z.ZodType<unknown, Record<string, string>>,
+    { observacion: "", ...Object.fromEntries(pendientes.map((_, i) => [`p${i}`, ""])) });
+  const { register, formState: { errors, isValid } } = form;
+  const enviar = form.handleSubmit(async v => {
+    const fallo = await onConfirmar(Object.fromEntries(pendientes.map((p, i) => [p.id, aNumero(v[`p${i}`])])), v.observacion);
+    if (fallo) form.setError("root", { message: aplicarErroresApi(form, fallo) });
+  });
+  return <form className="space-y-5" onSubmit={enviar} noValidate>
+    {intento.preguntas.map((p, index) => {
+      const i = pendientes.indexOf(p);
+      return <div className="rounded-xl border border-slate-200 p-4" key={p.id}>
+        <p className="mb-3 font-medium">{index + 1}. {p.enunciado} <span className="text-xs text-slate-500">({p.puntos} puntos)</span></p>
+        <QuestionAnswer question={p} value={intento.respuestas[p.id] ?? []} onChange={() => {}} disabled intento={intento.idIntento} />
+        {i >= 0 ? <Campo className="mt-3" label="Puntos concedidos" error={errors[`p${i}`]?.message}>
+          <input className={CONTROL} type="number" min="0" max={p.puntos} step="0.01" {...register(`p${i}`)} />
+        </Campo> : <p className="mt-3 text-sm text-sky-700">Puntaje: {intento.puntos[p.id] ?? "Pendiente"}</p>}
+      </div>;
+    })}
+    <MensajeError>{errors.root?.message}</MensajeError>
+    {pendientes.length > 0 && <>
+      <Campo label="Observación (opcional)" error={errors.observacion?.message}><textarea className={CONTROL} maxLength={500} {...register("observacion")} /></Campo>
+      <Btn type="submit" disabled={ocupado || !isValid}>Confirmar revisión completa</Btn>
+    </>}
+  </form>;
 }

@@ -1,24 +1,29 @@
 import { useState } from "react";
+import { z } from "zod";
+import { MensajeError } from "../../forms/Campo";
+import { useFormulario } from "../../forms/useFormulario";
 import { AlertCircle, CheckCircle2, KeyRound, Loader2 } from "lucide-react";
 import { solicitarRecuperacion } from "../../api/auth";
 import { ApiError } from "../../api/client";
 import { AeroBackdrop } from "../components/AeroBackdrop";
 import { Btn } from "../components/Btn";
 
+const esquema = z.object({
+  identificador: z.string()
+    .refine(v => v.trim().length > 0, "Ingrese su usuario o correo electrónico.")
+    .max(120, "Máximo 120 caracteres"),
+});
+
 const MENSAJE_GENERICO = "Si existe una cuenta habilitada con esos datos, recibirá un enlace de recuperación. Revise también el correo no deseado.";
 
 export function SolicitarRecuperacionScreen({ onVolver }: { onVolver: () => void }) {
-  const [identificador, setIdentificador] = useState("");
+  const { register, handleSubmit, formState: { errors, isValid } } =
+    useFormulario(esquema, { identificador: "" });
   const [loading, setLoading] = useState(false);
   const [enviado, setEnviado] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!identificador.trim()) {
-      setError("Ingrese su usuario o correo electrónico.");
-      return;
-    }
+  const submit = handleSubmit(async ({ identificador }) => {
     setLoading(true);
     setError(null);
     try {
@@ -31,7 +36,7 @@ export function SolicitarRecuperacionScreen({ onVolver }: { onVolver: () => void
     } finally {
       setLoading(false);
     }
-  };
+  });
 
   return (
     <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#DFF5FF] p-4">
@@ -63,11 +68,11 @@ export function SolicitarRecuperacionScreen({ onVolver }: { onVolver: () => void
               <label htmlFor="recuperacion-identificador" className="mb-1.5 block text-sm font-medium text-gray-700">
                 Usuario o correo electrónico
               </label>
-              <input id="recuperacion-identificador" value={identificador}
-                onChange={event => setIdentificador(event.target.value)} maxLength={120}
+              <input id="recuperacion-identificador" {...register("identificador")} aria-invalid={!!errors.identificador} maxLength={120}
                 autoComplete="username" autoFocus
                 className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#2E75B6] focus:ring-2 focus:ring-[#2E75B6]/20" />
-              <Btn size="lg" className="mt-6 w-full" disabled={loading}>
+              <MensajeError>{errors.identificador?.message}</MensajeError>
+              <Btn size="lg" className="mt-6 w-full" disabled={loading || !isValid}>
                 {loading ? <><Loader2 size={16} className="animate-spin" aria-hidden="true" />Enviando…</> : "Enviar enlace"}
               </Btn>
               <button type="button" onClick={onVolver}

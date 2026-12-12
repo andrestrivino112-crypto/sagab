@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { AlertCircle, ArrowLeft, Loader2, Mail, MailOpen, Megaphone, Plus, Send, X } from "lucide-react";
+import { z } from "zod";
 import { ApiError } from "../../api/client";
 import type { RolSistema } from "../../api/auth";
 import {
@@ -13,6 +14,9 @@ import { EmptyState } from "./EmptyState";
 import { Modal } from "./Modal";
 import { useToast } from "./Toast";
 import { useDebouncedSearch } from "../hooks/useDebouncedSearch";
+import { Campo, CONTROL } from "../../forms/Campo";
+import { texto } from "../../forms/reglas";
+import { aplicarErroresApi, useFormulario } from "../../forms/useFormulario";
 
 type Tab = "no_leidos" | "leidos" | "enviados";
 
@@ -221,9 +225,9 @@ function ComponerMensajeModal({ rol, onClose, onEnviado, toast }: {
   const [errorParalelos, setErrorParalelos] = useState<string | null>(null);
   const [idParalelo, setIdParalelo] = useState<number | "">("");
   const [curso, setCurso] = useState("");
-  const [asunto, setAsunto] = useState("");
-  const [cuerpo, setCuerpo] = useState("");
-  const [enviando, setEnviando] = useState(false);
+  const form = useFormulario<{ asunto: string; cuerpo: string }>(
+    z.object({ asunto: texto(3, 150), cuerpo: texto(5, 10000) }), { asunto: "", cuerpo: "" });
+  const { register, formState: { errors, isValid, isSubmitting: enviando } } = form;
 
   const [estudiantesDelParalelo, setEstudiantesDelParalelo] = useState<EstudianteResumen[]>([]);
   const [cargandoEstudiantes, setCargandoEstudiantes] = useState(false);
@@ -289,23 +293,21 @@ function ComponerMensajeModal({ rol, onClose, onEnviado, toast }: {
     setQuery("");
   };
 
-  const listo = esDocente
-    ? asunto.trim() && cuerpo.trim() && seleccionados.length > 0
-    : asunto.trim() && cuerpo.trim() && (
-        grupo === "ESTUDIANTES" ? seleccionados.length > 0 :
-        grupo === "TODO_PARALELO" ? idParalelo !== "" :
-        grupo === "TODO_CURSO" ? curso !== "" : true
-      );
+  const hayDestinatarios = esDocente || grupo === "ESTUDIANTES" ? seleccionados.length > 0 :
+    grupo === "TODO_PARALELO" ? idParalelo !== "" :
+    grupo === "TODO_CURSO" ? curso !== "" : true;
+  const listo = isValid && hayDestinatarios;
 
-  const enviar = async () => {
-    if (!listo) return;
-    setEnviando(true);
+  const enviar = form.handleSubmit(async datos => {
+    if (!hayDestinatarios) return;
+    const asunto = datos.asunto.trim();
+    const cuerpo = datos.cuerpo.trim();
     try {
       await mensajesApi.enviarBroadcast(esDocente ? {
-        grupo: "ESTUDIANTES", asunto: asunto.trim(), cuerpo: cuerpo.trim(),
+        grupo: "ESTUDIANTES", asunto, cuerpo,
         idsEstudiantes: seleccionados.map(s => s.id),
       } : {
-        grupo, asunto: asunto.trim(), cuerpo: cuerpo.trim(),
+        grupo, asunto, cuerpo,
         idsEstudiantes: grupo === "ESTUDIANTES" ? seleccionados.map(s => s.id) : undefined,
         idParalelo: grupo === "TODO_PARALELO" && idParalelo !== "" ? idParalelo : undefined,
         curso: grupo === "TODO_CURSO" ? curso : undefined,
@@ -313,11 +315,9 @@ function ComponerMensajeModal({ rol, onClose, onEnviado, toast }: {
       toast.success("Mensaje enviado correctamente");
       onEnviado();
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "No se pudo enviar el mensaje.");
-    } finally {
-      setEnviando(false);
+      toast.error(aplicarErroresApi(form, err, {}, "No se pudo enviar el mensaje."));
     }
-  };
+  });
 
   return (
     <Modal title="Nuevo mensaje" onClose={onClose} size="md">
@@ -458,20 +458,13 @@ function ComponerMensajeModal({ rol, onClose, onEnviado, toast }: {
           </>
         )}
 
-        <div>
-          <label htmlFor="msg-asunto" className="block text-[10px] font-semibold text-gray-600 uppercase tracking-widest mb-1">Asunto</label>
-          <input id="msg-asunto" value={asunto} onChange={e => setAsunto(e.target.value)} maxLength={150}
-            className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6]" />
-        </div>
-        <div>
-          <label htmlFor="msg-cuerpo" className="block text-[10px] font-semibold text-gray-600 uppercase tracking-widest mb-1">Mensaje</label>
-          <textarea id="msg-cuerpo" value={cuerpo} onChange={e => setCuerpo(e.target.value)} rows={4}
-            className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6] resize-none" />
-        </div>
+        <Campo label="Asunto" error={errors.asunto?.message}><input maxLength={150} className={CONTROL} {...register("asunto")} /></Campo>
+        <Campo label="Mensaje" error={errors.cuerpo?.message}><textarea rows={4} maxLength={10000} className={`${CONTROL} resize-none`} {...register("cuerpo")} /></Campo>
+        {!hayDestinatarios && <p role="status" className="text-xs text-amber-700">Elija los destinatarios para poder enviar.</p>}
 
         <div className="flex items-center justify-end gap-2 pt-1">
           <Btn type="button" variant="secondary" onClick={onClose}>Cancelar</Btn>
-          <Btn type="button" onClick={enviar} disabled={!listo || enviando}>
+          <Btn type="button" onClick={() => void enviar()} disabled={!listo || enviando}>
             {enviando ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Send size={14} aria-hidden="true" />}
             Enviar
           </Btn>

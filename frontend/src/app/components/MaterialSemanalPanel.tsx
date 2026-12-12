@@ -1,4 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { z } from "zod";
+import { useWatch } from "react-hook-form";
+import { Campo, CONTROL, MensajeError } from "../../forms/Campo";
+import * as reglas from "../../forms/reglas";
+import { aplicarErroresApi, useFormulario } from "../../forms/useFormulario";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckCircle2, Clock, Download, Edit2, ExternalLink, File, FileArchive, FileSpreadsheet, FileText,
   Film, Image as ImageIcon, Link2, Loader2, Music, Send, Trash2, Upload,
@@ -31,28 +36,40 @@ function tamano(bytes: number | null): string {
 }
 
 /** Repositorio de material de clase organizado por semana — pestaña "Recursos" del docente. */
+const semanaRegla = z.string().refine(v => v.trim() === "" || (/^\d{1,2}$/.test(v) && Number(v) >= 1 && Number(v) <= 52),
+  "Semana del 1 al 52");
+const esquemaMaterial = (enlace: boolean) => z.object({
+  semana: semanaRegla,
+  nombre: reglas.texto(3, 150),
+  descripcion: reglas.opcional(500),
+  fechaLimite: z.string(),
+  url: enlace ? reglas.url : z.string(),
+  archivo: enlace ? z.custom<File | null>() : z.custom<File | null>().refine(Boolean, "Seleccione un archivo"),
+});
+const esquemaEdicion = z.object({
+  nombre: reglas.texto(3, 150),
+  descripcion: reglas.opcional(500),
+  semana: semanaRegla,
+  fechaLimite: z.string(),
+});
+
 export function MaterialSemanalPanel({ idAsignacion, materiales, onChanged, toast }: {
   idAsignacion: number;
   materiales: RecursoAcademicoResponse[];
   onChanged: () => Promise<boolean>;
   toast: ReturnType<typeof useToast>;
 }) {
-  const [semana, setSemana] = useState<number | "">("");
-  const [nombre, setNombre] = useState("");
-  const [descripcion, setDescripcion] = useState("");
-  const [fechaLimite, setFechaLimite] = useState("");
   const [modoEnlace, setModoEnlace] = useState(false);
-  const [archivo, setArchivo] = useState<File | null>(null);
-  const [urlEnlace, setUrlEnlace] = useState("");
+  const publicarForm = useFormulario(esquemaMaterial(modoEnlace),
+    { semana: "", nombre: "", descripcion: "", fechaLimite: "", url: "", archivo: null });
+  const { reset: resetPublicar } = publicarForm;
+  const archivo = useWatch({ control: publicarForm.control, name: "archivo" });
   const [publicando, setPublicando] = useState(false);
   const [confirmacion, setConfirmacion] = useState<string | null>(null);
   const asignacionActual = useRef(idAsignacion);
 
   const [editando, setEditando] = useState<RecursoAcademicoResponse | null>(null);
-  const [editNombre, setEditNombre] = useState("");
-  const [editDescripcion, setEditDescripcion] = useState("");
-  const [editSemana, setEditSemana] = useState<number | "">("");
-  const [editFechaLimite, setEditFechaLimite] = useState("");
+  const editarForm = useFormulario(esquemaEdicion, { nombre: "", descripcion: "", semana: "", fechaLimite: "" }, { mode: "all" });
   const [guardandoEdicion, setGuardandoEdicion] = useState(false);
 
   const [eliminandoId, setEliminandoId] = useState<number | null>(null);
@@ -71,9 +88,7 @@ export function MaterialSemanalPanel({ idAsignacion, materiales, onChanged, toas
     });
   }, [materiales]);
 
-  const limpiarFormulario = () => {
-    setSemana(""); setNombre(""); setDescripcion(""); setFechaLimite(""); setArchivo(null); setUrlEnlace("");
-  };
+  const limpiarFormulario = useCallback(() => resetPublicar(), [resetPublicar]);
 
   useEffect(() => {
     asignacionActual.current = idAsignacion;
@@ -81,26 +96,25 @@ export function MaterialSemanalPanel({ idAsignacion, materiales, onChanged, toas
     setModoEnlace(false);
     setConfirmacion(null);
     setEditando(null);
-  }, [idAsignacion]);
+  }, [idAsignacion, limpiarFormulario]);
 
   const refrescarTrasCambio = async (asignacionObjetivo: number, mensajeError: string) => {
     const actualizado = await onChanged();
     if (!actualizado && asignacionActual.current === asignacionObjetivo) toast.error(mensajeError);
   };
 
-  const publicar = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!nombre.trim() || (modoEnlace ? !urlEnlace.trim() : !archivo)) return;
+  const publicar = (evento?: React.BaseSyntheticEvent) => publicarForm.handleSubmit(async datos => {
     setPublicando(true);
     try {
       const asignacionObjetivo = idAsignacion;
-      const nombreGuardado = nombre.trim();
-      const opciones = { descripcion: descripcion.trim() || undefined, semana: semana === "" ? undefined : semana,
-        fechaLimite: fechaLimite ? new Date(fechaLimite).toISOString() : undefined };
+      const nombreGuardado = datos.nombre.trim();
+      const opciones = { descripcion: datos.descripcion.trim() || undefined,
+        semana: datos.semana.trim() === "" ? undefined : Number(datos.semana),
+        fechaLimite: datos.fechaLimite ? new Date(datos.fechaLimite).toISOString() : undefined };
       if (modoEnlace) {
-        await recursosApi.crearLink(asignacionObjetivo, nombreGuardado, urlEnlace.trim(), { ...opciones, tipo: "MATERIAL" });
+        await recursosApi.crearLink(asignacionObjetivo, nombreGuardado, datos.url.trim(), { ...opciones, tipo: "MATERIAL" });
       } else {
-        await recursosApi.subirArchivo(asignacionObjetivo, "MATERIAL", nombreGuardado, archivo as File, opciones);
+        await recursosApi.subirArchivo(asignacionObjetivo, "MATERIAL", nombreGuardado, datos.archivo as File, opciones);
       }
       if (asignacionActual.current !== asignacionObjetivo) return;
       toast.success("Material publicado correctamente");
@@ -109,11 +123,11 @@ export function MaterialSemanalPanel({ idAsignacion, materiales, onChanged, toas
       await refrescarTrasCambio(asignacionObjetivo,
         "El material se publicó, pero no se pudo actualizar el listado. Reintente la carga antes de volver a publicarlo.");
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "No se pudo publicar el material.");
+      toast.error(aplicarErroresApi(publicarForm, err, { urlExterna: "url" }, "No se pudo publicar el material."));
     } finally {
       setPublicando(false);
     }
-  };
+  })(evento);
 
   const descargar = async (r: RecursoAcademicoResponse) => {
     if (r.urlExterna) {
@@ -130,31 +144,31 @@ export function MaterialSemanalPanel({ idAsignacion, materiales, onChanged, toas
 
   const abrirEdicion = (r: RecursoAcademicoResponse) => {
     setEditando(r);
-    setEditNombre(r.nombre);
-    setEditDescripcion(r.descripcion ?? "");
-    setEditSemana(r.semana ?? "");
-    setEditFechaLimite(r.fechaLimite ? toDatetimeLocal(r.fechaLimite) : "");
+    editarForm.reset({
+      nombre: r.nombre, descripcion: r.descripcion ?? "", semana: r.semana != null ? String(r.semana) : "",
+      fechaLimite: r.fechaLimite ? toDatetimeLocal(r.fechaLimite) : "",
+    });
   };
 
-  const guardarEdicion = async () => {
-    if (!editando || !editNombre.trim()) return;
+  const guardarEdicion = (evento?: React.BaseSyntheticEvent) => editarForm.handleSubmit(async datos => {
+    if (!editando) return;
     setGuardandoEdicion(true);
     try {
       const asignacionObjetivo = idAsignacion;
-      await recursosApi.editar(editando.idRecurso, editNombre.trim(), editDescripcion.trim() || undefined,
-        editSemana === "" ? undefined : editSemana,
-        editFechaLimite ? new Date(editFechaLimite).toISOString() : undefined);
+      await recursosApi.editar(editando.idRecurso, datos.nombre.trim(), datos.descripcion.trim() || undefined,
+        datos.semana.trim() === "" ? undefined : Number(datos.semana),
+        datos.fechaLimite ? new Date(datos.fechaLimite).toISOString() : undefined);
       if (asignacionActual.current !== asignacionObjetivo) return;
       toast.success("Material actualizado");
-      setConfirmacion(`“${editNombre.trim()}” quedó actualizado correctamente.`);
+      setConfirmacion(`“${datos.nombre.trim()}” quedó actualizado correctamente.`);
       setEditando(null);
       await refrescarTrasCambio(asignacionObjetivo, "El material se actualizó, pero no se pudo refrescar el listado.");
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "No se pudo actualizar el material.");
+      toast.error(aplicarErroresApi(editarForm, err, {}, "No se pudo actualizar el material."));
     } finally {
       setGuardandoEdicion(false);
     }
-  };
+  })(evento);
 
   const eliminar = async (r: RecursoAcademicoResponse) => {
     setEliminandoId(r.idRecurso);
@@ -179,51 +193,44 @@ export function MaterialSemanalPanel({ idAsignacion, materiales, onChanged, toas
           <CheckCircle2 size={15} className="mt-0.5 flex-shrink-0" aria-hidden="true" />{confirmacion}
         </div>
       )}
-      <form onSubmit={publicar} className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 space-y-3">
+      <form noValidate onSubmit={publicar} className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 space-y-3">
         <p className="text-xs font-semibold text-gray-600 uppercase tracking-widest">Publicar material de la semana</p>
         <div className="flex gap-3">
-          <div className="w-24">
-            <label htmlFor="material-semana" className="block text-[10px] font-semibold text-gray-600 uppercase tracking-widest mb-1">Semana</label>
-            <input id="material-semana" type="number" min={1} max={52} value={semana}
-              onChange={e => setSemana(e.target.value ? Number(e.target.value) : "")}
-              placeholder="1"
-              className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6]" />
-          </div>
-          <div className="flex-1">
-            <label htmlFor="material-nombre" className="block text-[10px] font-semibold text-gray-600 uppercase tracking-widest mb-1">Nombre</label>
-            <input id="material-nombre" value={nombre} onChange={e => setNombre(e.target.value)} required maxLength={150}
-              placeholder="Ej. Guía de ejercicios — Unidad 2"
-              className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6]" />
-          </div>
+          <Campo label="Semana" className="w-28" error={publicarForm.formState.errors.semana?.message}>
+            <input inputMode="numeric" placeholder="1" className={CONTROL} {...publicarForm.register("semana")} />
+          </Campo>
+          <Campo label="Nombre" className="flex-1" error={publicarForm.formState.errors.nombre?.message}>
+            <input maxLength={150} placeholder="Ej. Guía de ejercicios — Unidad 2" className={CONTROL} {...publicarForm.register("nombre")} />
+          </Campo>
         </div>
-        <div>
-          <label htmlFor="material-descripcion" className="block text-[10px] font-semibold text-gray-600 uppercase tracking-widest mb-1">Descripción (opcional)</label>
-          <textarea id="material-descripcion" value={descripcion} onChange={e => setDescripcion(e.target.value)} rows={2} maxLength={500}
-            className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6] resize-none" />
-        </div>
-        <div>
-          <label htmlFor="material-fecha" className="block text-[10px] font-semibold text-gray-600 uppercase tracking-widest mb-1">Fecha límite (opcional)</label>
-          <input id="material-fecha" type="datetime-local" value={fechaLimite} onChange={e => setFechaLimite(e.target.value)}
-            className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6]" />
-          <p className="mt-1 text-[11px] text-gray-500">Si se define, el recurso aparecerá automáticamente en el calendario.</p>
-        </div>
+        <Campo label="Descripción (opcional)" error={publicarForm.formState.errors.descripcion?.message}>
+          <textarea rows={2} maxLength={500} className={`${CONTROL} resize-none`} {...publicarForm.register("descripcion")} />
+        </Campo>
+        <Campo label="Fecha límite (opcional)" hint="Si se define, el recurso aparecerá automáticamente en el calendario.">
+          <input type="datetime-local" className={CONTROL} {...publicarForm.register("fechaLimite")} />
+        </Campo>
 
         <div className="flex gap-1.5 text-xs">
-          <button type="button" onClick={() => setModoEnlace(false)}
+          <button type="button" onClick={() => { setModoEnlace(false); limpiarFormulario(); }}
             className={`px-3 py-1.5 rounded-lg font-medium ${!modoEnlace ? "bg-[#1F4E79] text-white" : "bg-[#F5F7FA] text-gray-600"}`}>Archivo</button>
-          <button type="button" onClick={() => setModoEnlace(true)}
+          <button type="button" onClick={() => { setModoEnlace(true); limpiarFormulario(); }}
             className={`px-3 py-1.5 rounded-lg font-medium ${modoEnlace ? "bg-[#1F4E79] text-white" : "bg-[#F5F7FA] text-gray-600"}`}>Enlace</button>
         </div>
 
         {modoEnlace ? (
-          <input type="url" value={urlEnlace} onChange={e => setUrlEnlace(e.target.value)} required placeholder="https://…"
-            className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6]" />
+          <Campo label="Enlace" error={publicarForm.formState.errors.url?.message}>
+            <input type="url" placeholder="https://…" className={CONTROL} {...publicarForm.register("url")} />
+          </Campo>
         ) : (
-          <FileUpload accept={ACCEPT_MATERIAL} maxSizeMb={100} value={archivo} onFileSelected={setArchivo} disabled={publicando}
-            label="PDF, Office, ZIP/RAR, imagen, video, audio, TXT o CSV (máx. 100 MB)" />
+          <div>
+            <FileUpload accept={ACCEPT_MATERIAL} maxSizeMb={100} value={archivo}
+              onFileSelected={f => publicarForm.setValue("archivo", f, { shouldValidate: true, shouldDirty: true })}
+              disabled={publicando} label="PDF, Office, ZIP/RAR, imagen, video, audio, TXT o CSV (máx. 100 MB)" />
+            <MensajeError>{publicarForm.formState.errors.archivo?.message}</MensajeError>
+          </div>
         )}
 
-        <Btn disabled={publicando || !nombre.trim() || (modoEnlace ? !urlEnlace.trim() : !archivo)}>
+        <Btn disabled={publicando || !publicarForm.formState.isValid}>
           {publicando ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Send size={14} aria-hidden="true" />}
           Publicar
         </Btn>
@@ -284,35 +291,26 @@ export function MaterialSemanalPanel({ idAsignacion, materiales, onChanged, toas
 
       {editando && (
         <Modal title={`Editar — ${editando.nombre}`} onClose={() => setEditando(null)} size="sm">
-          <div className="space-y-3">
-            <div>
-              <label htmlFor="edit-nombre" className="block text-[10px] font-semibold text-gray-600 uppercase tracking-widest mb-1">Nombre</label>
-              <input id="edit-nombre" value={editNombre} onChange={e => setEditNombre(e.target.value)} maxLength={150}
-                className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6]" />
-            </div>
-            <div>
-              <label htmlFor="edit-descripcion" className="block text-[10px] font-semibold text-gray-600 uppercase tracking-widest mb-1">Descripción</label>
-              <textarea id="edit-descripcion" value={editDescripcion} onChange={e => setEditDescripcion(e.target.value)} rows={2} maxLength={500}
-                className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6] resize-none" />
-            </div>
-            <div className="w-24">
-              <label htmlFor="edit-semana" className="block text-[10px] font-semibold text-gray-600 uppercase tracking-widest mb-1">Semana</label>
-              <input id="edit-semana" type="number" min={1} max={52} value={editSemana}
-                onChange={e => setEditSemana(e.target.value ? Number(e.target.value) : "")}
-                className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6]" />
-            </div>
-            <div>
-              <label htmlFor="edit-fecha-limite" className="block text-[10px] font-semibold text-gray-600 uppercase tracking-widest mb-1">Fecha límite (opcional)</label>
-              <input id="edit-fecha-limite" type="datetime-local" value={editFechaLimite} onChange={e => setEditFechaLimite(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6]" />
-            </div>
+          <form noValidate onSubmit={guardarEdicion} className="space-y-3">
+            <Campo label="Nombre" error={editarForm.formState.errors.nombre?.message}>
+              <input maxLength={150} className={CONTROL} {...editarForm.register("nombre")} />
+            </Campo>
+            <Campo label="Descripción" error={editarForm.formState.errors.descripcion?.message}>
+              <textarea rows={2} maxLength={500} className={`${CONTROL} resize-none`} {...editarForm.register("descripcion")} />
+            </Campo>
+            <Campo label="Semana" className="w-28" error={editarForm.formState.errors.semana?.message}>
+              <input inputMode="numeric" className={CONTROL} {...editarForm.register("semana")} />
+            </Campo>
+            <Campo label="Fecha límite (opcional)">
+              <input type="datetime-local" className={CONTROL} {...editarForm.register("fechaLimite")} />
+            </Campo>
             <div className="flex items-center justify-end gap-2 pt-1">
               <Btn type="button" variant="secondary" onClick={() => setEditando(null)}>Cancelar</Btn>
-              <Btn type="button" onClick={guardarEdicion} disabled={guardandoEdicion || !editNombre.trim()}>
+              <Btn disabled={guardandoEdicion || !editarForm.formState.isValid}>
                 {guardandoEdicion ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : null}Guardar
               </Btn>
             </div>
-          </div>
+          </form>
         </Modal>
       )}
     </div>

@@ -1,9 +1,14 @@
 import { useEffect, useState } from "react";
+import { useWatch, type Path } from "react-hook-form";
+import { z } from "zod";
+import * as reglas from "../../forms/reglas";
+import { aplicarErroresApi, useFormulario } from "../../forms/useFormulario";
 import { AlertCircle, AlertTriangle, CheckCircle, Clock, Copy, Info, Loader2, Save } from "lucide-react";
 import { ApiError } from "../../api/client";
 import { paralelos as paralelosApi, matriculas as matriculasApi, type ParaleloOpcion, type MatriculaRequest } from "../../api/sagab";
 import { ImportarMatriculas } from "../../features/enrollments/ImportarMatriculas";
 import { DateField } from "../components/DateField";
+import { useController } from "react-hook-form";
 import { FormField } from "../components/FormField";
 import { TopBar } from "../components/TopBar";
 import { useToast } from "../components/Toast";
@@ -12,37 +17,6 @@ import { useToast } from "../components/Toast";
 import "../../styles/forms-scoped.css";
 
 // ── Datos y validación ──────────────────────────────────────────────────────
-interface MatriculaData {
-  nombres: string;
-  apellidos: string;
-  cedula: string;
-  fechaNacimiento: string;
-  genero: string;
-  idParalelo: number | "";
-  institucionProcedencia: string;
-  direccion: string;
-  telefonoEstudiante: string;
-  tipoSangre: string;
-  condicionMedica: string;
-  representanteNombres: string;
-  representanteApellidos: string;
-  representanteCedula: string;
-  parentesco: string;
-  representanteEmail: string;
-  representanteTelefono: string;
-  contactoEmergencia: string;
-  documentos: string[];
-}
-
-const MATRICULA_EMPTY: MatriculaData = {
-  nombres: "", apellidos: "", cedula: "", fechaNacimiento: "", genero: "",
-  idParalelo: "", institucionProcedencia: "",
-  direccion: "", telefonoEstudiante: "", tipoSangre: "", condicionMedica: "",
-  representanteNombres: "", representanteApellidos: "", representanteCedula: "", parentesco: "",
-  representanteEmail: "", representanteTelefono: "", contactoEmergencia: "",
-  documentos: [],
-};
-
 const GENEROS = [{ v: "M", l: "Masculino" }, { v: "F", l: "Femenino" }, { v: "O", l: "Otro" }];
 const TIPOS_SANGRE = ["A+","A-","B+","B-","AB+","AB-","O+","O-"];
 const PARENTESCOS = ["Padre", "Madre", "Tutor legal", "Otro"];
@@ -58,95 +32,71 @@ const DOCUMENTOS_REQUERIDOS = [
   { id: "conducta",   label: "Certificado de conducta" },
 ];
 
-const RE_NOMBRE   = /^[A-Za-zÁÉÍÓÚÑÜáéíóúñü ]{3,60}$/;
-const RE_EMAIL    = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const RE_TELEFONO = /^(09\d{8}|0[2-7]\d{7})$/;
-
-function isValidCedulaEc(cedula: string): boolean {
-  if (!/^\d{10}$/.test(cedula)) return false;
-  const d = cedula.split("").map(Number);
-  const provincia = parseInt(cedula.slice(0, 2), 10);
-  if (provincia < 1 || provincia > 24) return false;
-  if (d[2] > 6) return false;
-  const coef = [2,1,2,1,2,1,2,1,2];
-  let suma = 0;
-  for (let i = 0; i < 9; i++) {
-    let v = d[i] * coef[i];
-    if (v >= 10) v -= 9;
-    suma += v;
+const esquema = z.object({
+  estudianteNombres: reglas.nombre(),
+  estudianteApellidos: reglas.nombre(),
+  estudianteCedula: reglas.cedula,
+  fechaNacimiento: reglas.fechaNacimiento,
+  genero: reglas.seleccion,
+  idParalelo: reglas.seleccion,
+  institucionProcedencia: reglas.opcional(150),
+  direccion: reglas.texto(8, 150),
+  telefonoEstudiante: reglas.telefonoOpcional,
+  tipoSangre: z.string(),
+  condicionMedica: reglas.opcional(500),
+  representanteNombres: reglas.nombre(),
+  representanteApellidos: reglas.nombre(),
+  representanteCedula: reglas.cedula,
+  parentesco: reglas.seleccion,
+  representanteEmail: reglas.correo,
+  representanteTelefono: reglas.telefono,
+  contactoEmergencia: reglas.contactoEmergencia,
+  documentos: z.array(z.string()).length(DOCUMENTOS_REQUERIDOS.length,
+    "Debe confirmar la entrega de todos los documentos para matricular"),
+}).superRefine((v, ctx) => {
+  if (v.estudianteCedula && v.estudianteCedula === v.representanteCedula) {
+    ctx.addIssue({ code: "custom", path: ["representanteCedula"],
+      message: "No puede ser igual a la cédula del estudiante" });
   }
-  const verificador = (10 - (suma % 10)) % 10;
-  return verificador === d[9];
-}
+});
 
-function calcEdad(fecha: string): number | null {
-  if (!fecha) return null;
-  const nac = new Date(fecha);
-  if (isNaN(nac.getTime())) return null;
-  const hoy = new Date();
-  let edad = hoy.getFullYear() - nac.getFullYear();
-  const m = hoy.getMonth() - nac.getMonth();
-  if (m < 0 || (m === 0 && hoy.getDate() < nac.getDate())) edad--;
-  return edad;
-}
+type MatriculaData = z.infer<typeof esquema>;
+type FieldKey = keyof MatriculaData;
 
-function fieldErrors(f: MatriculaData): Partial<Record<keyof MatriculaData, string>> {
-  const e: Partial<Record<keyof MatriculaData, string>> = {};
-  if (!RE_NOMBRE.test(f.nombres.trim()))    e.nombres = "Ingrese un nombre válido (mín. 3 letras)";
-  if (!RE_NOMBRE.test(f.apellidos.trim()))  e.apellidos = "Ingrese un apellido válido (mín. 3 letras)";
-  if (!isValidCedulaEc(f.cedula))           e.cedula = "Cédula ecuatoriana inválida (10 dígitos)";
-  if (!f.fechaNacimiento) {
-    e.fechaNacimiento = "Campo requerido";
-  } else {
-    const edad = calcEdad(f.fechaNacimiento);
-    if (edad === null || new Date(f.fechaNacimiento) > new Date()) e.fechaNacimiento = "Fecha inválida";
-    else if (edad < 3 || edad > 20) e.fechaNacimiento = "Edad fuera de rango permitido (3–20 años)";
-  }
-  if (!f.genero)   e.genero = "Seleccione una opción";
-  if (!f.idParalelo) e.idParalelo = "Seleccione una opción";
-  if (f.direccion.trim().length < 8) e.direccion = "Ingrese la dirección completa (mín. 8 caracteres)";
-  if (f.telefonoEstudiante && !RE_TELEFONO.test(f.telefonoEstudiante)) e.telefonoEstudiante = "Teléfono inválido (Ecuador)";
-  if (!RE_NOMBRE.test(f.representanteNombres.trim())) e.representanteNombres = "Ingrese un nombre válido (mín. 3 letras)";
-  if (!RE_NOMBRE.test(f.representanteApellidos.trim())) e.representanteApellidos = "Ingrese un apellido válido (mín. 3 letras)";
-  if (!isValidCedulaEc(f.representanteCedula)) e.representanteCedula = "Cédula ecuatoriana inválida (10 dígitos)";
-  if (!f.parentesco) e.parentesco = "Seleccione una opción";
-  if (!RE_EMAIL.test(f.representanteEmail)) e.representanteEmail = "Correo electrónico inválido";
-  if (!RE_TELEFONO.test(f.representanteTelefono)) e.representanteTelefono = "Teléfono inválido (Ecuador)";
-  if (f.contactoEmergencia.trim().length < 5 || !/\d{7,}/.test(f.contactoEmergencia)) e.contactoEmergencia = "Incluya nombre y un teléfono de contacto";
-  if (f.documentos.length !== DOCUMENTOS_REQUERIDOS.length) {
-    e.documentos = "Debe confirmar la entrega de todos los documentos para matricular";
-  }
-  return e;
-}
+const MATRICULA_EMPTY: MatriculaData = {
+  estudianteNombres: "", estudianteApellidos: "", estudianteCedula: "", fechaNacimiento: "", genero: "",
+  idParalelo: "", institucionProcedencia: "",
+  direccion: "", telefonoEstudiante: "", tipoSangre: "", condicionMedica: "",
+  representanteNombres: "", representanteApellidos: "", representanteCedula: "", parentesco: "",
+  representanteEmail: "", representanteTelefono: "", contactoEmergencia: "",
+  documentos: [],
+};
 
 interface Alerta { msg: string; tipo: "error" | "warning" | "info"; }
 
-function businessAlerts(f: MatriculaData, nivelSeleccionado?: string): Alerta[] {
+function businessAlerts(fechaNacimiento: string, condicionMedica: string, nivelSeleccionado?: string): Alerta[] {
   const alerts: Alerta[] = [];
-  const edad = calcEdad(f.fechaNacimiento);
+  const edad = fechaNacimiento ? reglas.edad(fechaNacimiento) : null;
   if (edad !== null && nivelSeleccionado && NIVEL_EDAD[nivelSeleccionado]) {
     const [min, max] = NIVEL_EDAD[nivelSeleccionado];
     if (edad < min || edad > max) {
       alerts.push({ msg: `La edad del estudiante (${edad} años) no es la típica para ${nivelSeleccionado} (${min}–${max} años).`, tipo: "warning" });
     }
   }
-  if (f.cedula && f.representanteCedula && f.cedula === f.representanteCedula) {
-    alerts.push({ msg: "La cédula del estudiante y la del representante no pueden ser iguales.", tipo: "error" });
-  }
-  if (f.condicionMedica.trim()) {
-    alerts.push({ msg: `Estudiante con condición médica registrada: "${f.condicionMedica.trim()}". Notificar a docentes.`, tipo: "info" });
+  if (condicionMedica.trim()) {
+    alerts.push({ msg: `Estudiante con condición médica registrada: "${condicionMedica.trim()}". Notificar a docentes.`, tipo: "info" });
   }
   return alerts;
 }
 
-type FieldKey = keyof MatriculaData;
-
 // ── Vista ────────────────────────────────────────────────────────────────────
 export function MatriculaView() {
   const toast = useToast();
-  const [form, setForm] = useState<MatriculaData>(MATRICULA_EMPTY);
-  const [touchedFields, setTouchedFields] = useState<Partial<Record<FieldKey, boolean>>>({});
-  const [attempted, setAttempted] = useState(false);
+  const formulario = useFormulario(esquema, MATRICULA_EMPTY, { mode: "onTouched" });
+  const { register, handleSubmit, reset, getValues, setValue, control,
+    formState: { errors, isValid, touchedFields, dirtyFields, submitCount } } = formulario;
+  const { field: campoFecha } = useController({ control, name: "fechaNacimiento" });
+  const valores = useWatch({ control }) as MatriculaData;
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState<{
     codigo: string;
@@ -164,9 +114,8 @@ export function MatriculaView() {
     try {
       const opciones = await paralelosApi.listar();
       setParalelosOpciones(opciones);
-      setForm(prev => prev.idParalelo !== "" && !opciones.some(p => p.id === prev.idParalelo)
-        ? { ...prev, idParalelo: "" }
-        : prev);
+      const elegido = getValues("idParalelo");
+      if (elegido && !opciones.some(p => String(p.id) === elegido)) setValue("idParalelo", "", { shouldValidate: true });
     } catch (e) {
       setParalelosOpciones([]);
       setErrorParalelos(e instanceof ApiError
@@ -177,67 +126,42 @@ export function MatriculaView() {
     }
   };
 
-  useEffect(() => { void cargarParalelos(); }, []);
+  useEffect(() => { void cargarParalelos(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const set = <K extends FieldKey>(key: K, value: MatriculaData[K]) => {
-    setForm(p => ({ ...p, [key]: value }));
-    setTouchedFields(p => ({ ...p, [key]: true }));
-    setSaved(null);
-  };
+  const paraleloSeleccionado = paralelosOpciones.find(p => String(p.id) === valores.idParalelo);
+  const alerts = businessAlerts(valores.fechaNacimiento, valores.condicionMedica, paraleloSeleccionado?.nivel);
 
-  const toggleDocumento = (id: string) => {
-    setForm(p => ({
-      ...p,
-      documentos: p.documentos.includes(id) ? p.documentos.filter(d => d !== id) : [...p.documentos, id],
-    }));
-    setTouchedFields(p => ({ ...p, documentos: true }));
-    setSaved(null);
-  };
-
-  const paraleloSeleccionado = paralelosOpciones.find(p => p.id === form.idParalelo);
-  const errors = fieldErrors(form);
-  const alerts = businessAlerts(form, paraleloSeleccionado?.nivel);
-  const allOk = Object.keys(errors).length === 0;
-
-  // Feedback instantáneo: en cuanto el usuario interactúa con un campo, ya se marca válido (visto azul) o inválido (rojo)
+  // Un campo se pinta en cuanto el usuario lo toca (o lo escribe) y al intentar enviar.
+  const revisado = (key: FieldKey) => Boolean(touchedFields[key] || dirtyFields[key] || submitCount > 0 || errors[key]?.type === "server");
+  const err = (key: FieldKey) => revisado(key) ? errors[key]?.message : undefined;
   const cls = (key: FieldKey, base: string) => {
-    if (!touchedFields[key]) return base;
+    if (!revisado(key)) return base;
     if (errors[key]) return `${base} is-invalid`;
-    const v = form[key];
-    const filled = Array.isArray(v) ? v.length > 0 : String(v).trim().length > 0;
-    return filled ? `${base} is-valid` : base;
+    return String(valores[key] ?? "").trim() ? `${base} is-valid` : base;
   };
-  const err = (key: FieldKey) => touchedFields[key] ? errors[key] : undefined;
 
-  const submit = async () => {
-    setAttempted(true);
-    const allKeys = Object.keys(MATRICULA_EMPTY) as FieldKey[];
-    setTouchedFields(Object.fromEntries(allKeys.map(k => [k, true])) as Partial<Record<FieldKey, boolean>>);
-    if (!allOk || !paraleloSeleccionado) return;
-
+  const submit = handleSubmit(async datos => {
+    const paralelo = paralelosOpciones.find(p => String(p.id) === datos.idParalelo);
+    if (!paralelo) return;
     setSaving(true);
+    setSaved(null);
+    const { idParalelo: _idParalelo, ...campos } = datos;
     const req: MatriculaRequest = {
-      estudianteNombres: form.nombres.trim(),
-      estudianteApellidos: form.apellidos.trim(),
-      estudianteCedula: form.cedula,
-      fechaNacimiento: form.fechaNacimiento,
-      genero: form.genero,
-      nivel: paraleloSeleccionado.nivel,
-      seccion: paraleloSeleccionado.seccion,
-      anioLectivo: paraleloSeleccionado.anioLectivo,
-      institucionProcedencia: form.institucionProcedencia || undefined,
-      direccion: form.direccion.trim(),
-      telefonoEstudiante: form.telefonoEstudiante || undefined,
-      tipoSangre: form.tipoSangre || undefined,
-      condicionMedica: form.condicionMedica || undefined,
-      representanteNombres: form.representanteNombres.trim(),
-      representanteApellidos: form.representanteApellidos.trim(),
-      representanteCedula: form.representanteCedula,
-      parentesco: form.parentesco,
-      representanteEmail: form.representanteEmail.trim().toLowerCase(),
-      representanteTelefono: form.representanteTelefono,
-      contactoEmergencia: form.contactoEmergencia.trim(),
-      documentos: form.documentos,
+      ...campos,
+      estudianteNombres: datos.estudianteNombres.trim(),
+      estudianteApellidos: datos.estudianteApellidos.trim(),
+      nivel: paralelo.nivel,
+      seccion: paralelo.seccion,
+      anioLectivo: paralelo.anioLectivo,
+      institucionProcedencia: datos.institucionProcedencia || undefined,
+      direccion: datos.direccion.trim(),
+      telefonoEstudiante: datos.telefonoEstudiante || undefined,
+      tipoSangre: datos.tipoSangre || undefined,
+      condicionMedica: datos.condicionMedica || undefined,
+      representanteNombres: datos.representanteNombres.trim(),
+      representanteApellidos: datos.representanteApellidos.trim(),
+      representanteEmail: datos.representanteEmail.trim().toLowerCase(),
+      contactoEmergencia: datos.contactoEmergencia.trim(),
     };
     try {
       const resp = await matriculasApi.crear(req);
@@ -249,17 +173,19 @@ export function MatriculaView() {
       });
       toast.success(`Matrícula registrada correctamente · código ${resp.codigo}`);
       toast.success(`Usuario creado correctamente: ${resp.usuarioEstudiante}`);
-      setForm(MATRICULA_EMPTY);
-      setTouchedFields({});
-      setAttempted(false);
+      reset(MATRICULA_EMPTY);
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "No se pudo registrar la matrícula. Intente nuevamente.");
+      // Los errores por campo del back (400/409) se muestran debajo de su campo.
+      const alias: Record<string, Path<MatriculaData>> = {
+        nivel: "idParalelo", seccion: "idParalelo", anioLectivo: "idParalelo",
+      };
+      toast.error(aplicarErroresApi(formulario, e, alias, "No se pudo registrar la matrícula. Intente nuevamente."));
     } finally {
       setSaving(false);
     }
-  };
+  });
 
-  const docsOk = form.documentos.length === DOCUMENTOS_REQUERIDOS.length;
+  const docsOk = valores.documentos.length === DOCUMENTOS_REQUERIDOS.length;
 
   const copiarActivacion = async (enlace: string) => {
     try {
@@ -335,21 +261,21 @@ export function MatriculaView() {
         <div className="card shadow-sm mb-3">
           <h2 className="card-header bg-white h6 mb-0">Datos del estudiante</h2>
           <div className="card-body d-flex flex-column gap-3">
-            <FormField label="Nombres" error={err("nombres")}>
-              <input className={cls("nombres", "form-control")} value={form.nombres} onChange={e => set("nombres", e.target.value)} placeholder="Ej. Alejandra Nicole" autoComplete="given-name" maxLength={80} />
+            <FormField label="Nombres" error={err("estudianteNombres")}>
+              <input className={cls("estudianteNombres", "form-control")} {...register("estudianteNombres")} placeholder="Ej. Alejandra Nicole" autoComplete="given-name" maxLength={80} />
             </FormField>
-            <FormField label="Apellidos" error={err("apellidos")}>
-              <input className={cls("apellidos", "form-control")} value={form.apellidos} onChange={e => set("apellidos", e.target.value)} placeholder="Ej. Morales Vega" autoComplete="family-name" maxLength={80} />
+            <FormField label="Apellidos" error={err("estudianteApellidos")}>
+              <input className={cls("estudianteApellidos", "form-control")} {...register("estudianteApellidos")} placeholder="Ej. Morales Vega" autoComplete="family-name" maxLength={80} />
             </FormField>
-            <FormField label="Cédula de identidad" error={err("cedula")} hint={!touchedFields.cedula ? "10 dígitos, cédula ecuatoriana" : undefined}>
-              <input className={cls("cedula", "form-control")} value={form.cedula} onChange={e => set("cedula", e.target.value.replace(/\D/g,"").slice(0,10))} placeholder="1712345678" inputMode="numeric" maxLength={10} />
+            <FormField label="Cédula de identidad" error={err("estudianteCedula")} hint={!revisado("estudianteCedula") ? "10 dígitos, cédula ecuatoriana" : undefined}>
+              <input className={cls("estudianteCedula", "form-control")} {...register("estudianteCedula")} placeholder="1712345678" inputMode="numeric" maxLength={10} />
             </FormField>
             <FormField label="Fecha de nacimiento" error={err("fechaNacimiento")}>
-              <DateField value={form.fechaNacimiento} onChange={v => set("fechaNacimiento", v)}
+              <DateField value={campoFecha.value} onChange={v => { campoFecha.onChange(v); campoFecha.onBlur(); }}
                 className={cls("fechaNacimiento", "form-control")} maxDate={new Date()} />
             </FormField>
             <FormField label="Género" error={err("genero")}>
-              <select className={cls("genero", "form-select")} value={form.genero} onChange={e => set("genero", e.target.value)}>
+              <select className={cls("genero", "form-select")} {...register("genero")}>
                 <option value="">No registra</option>
                 {GENEROS.map(g => <option key={g.v} value={g.v}>{g.l}</option>)}
               </select>
@@ -363,8 +289,7 @@ export function MatriculaView() {
             >
               <select
                 className={cls("idParalelo", "form-select")}
-                value={form.idParalelo}
-                onChange={e => set("idParalelo", e.target.value ? Number(e.target.value) : "")}
+                {...register("idParalelo")}
                 disabled={loadingParalelos || errorParalelos !== null || paralelosOpciones.length === 0}
               >
                 <option value="">
@@ -398,10 +323,10 @@ export function MatriculaView() {
               )}
             </FormField>
             <FormField label="Dirección domiciliaria" error={err("direccion")}>
-              <input className={cls("direccion", "form-control")} value={form.direccion} onChange={e => set("direccion", e.target.value)} placeholder="Calle, número, sector" autoComplete="street-address" maxLength={150} />
+              <input className={cls("direccion", "form-control")} {...register("direccion")} placeholder="Calle, número, sector" autoComplete="street-address" maxLength={150} />
             </FormField>
-            <FormField label="Teléfono del estudiante" error={err("telefonoEstudiante")} required={false} hint={!touchedFields.telefonoEstudiante ? "Opcional · Ej. 0991234567" : undefined}>
-              <input className={cls("telefonoEstudiante", "form-control")} value={form.telefonoEstudiante} onChange={e => set("telefonoEstudiante", e.target.value.replace(/\D/g,"").slice(0,10))} placeholder="09XXXXXXXX" inputMode="numeric" maxLength={10} />
+            <FormField label="Teléfono del estudiante" error={err("telefonoEstudiante")} required={false} hint={!revisado("telefonoEstudiante") ? "Opcional · Ej. 0991234567" : undefined}>
+              <input className={cls("telefonoEstudiante", "form-control")} {...register("telefonoEstudiante")} placeholder="09XXXXXXXX" inputMode="numeric" maxLength={10} />
             </FormField>
           </div>
         </div>
@@ -411,13 +336,13 @@ export function MatriculaView() {
           <h2 className="card-header bg-white h6 mb-0">Información de salud</h2>
           <div className="card-body d-flex flex-column gap-3">
             <FormField label="Tipo de sangre" required={false}>
-              <select className={cls("tipoSangre", "form-select")} value={form.tipoSangre} onChange={e => set("tipoSangre", e.target.value)}>
+              <select className={cls("tipoSangre", "form-select")} {...register("tipoSangre")}>
                 <option value="">Seleccione…</option>
                 {TIPOS_SANGRE.map(t => <option key={t}>{t}</option>)}
               </select>
             </FormField>
             <FormField label="Alergias / condición médica" required={false}>
-              <textarea className={cls("condicionMedica", "form-control")} value={form.condicionMedica} onChange={e => set("condicionMedica", e.target.value)} placeholder="Ninguna, si no aplica" rows={2} maxLength={500} />
+              <textarea className={cls("condicionMedica", "form-control")} {...register("condicionMedica")} placeholder="Ninguna, si no aplica" rows={2} maxLength={500} />
             </FormField>
           </div>
         </div>
@@ -438,28 +363,28 @@ export function MatriculaView() {
           </div>
           <div className="card-body d-flex flex-column gap-3">
             <FormField label="Nombres del representante" error={err("representanteNombres")}>
-              <input className={cls("representanteNombres", "form-control")} value={form.representanteNombres} onChange={e => set("representanteNombres", e.target.value)} placeholder="Ej. Ana María" autoComplete="given-name" maxLength={80} />
+              <input className={cls("representanteNombres", "form-control")} {...register("representanteNombres")} placeholder="Ej. Ana María" autoComplete="given-name" maxLength={80} />
             </FormField>
             <FormField label="Apellidos del representante" error={err("representanteApellidos")}>
-              <input className={cls("representanteApellidos", "form-control")} value={form.representanteApellidos} onChange={e => set("representanteApellidos", e.target.value)} placeholder="Ej. Morales Vega" autoComplete="family-name" maxLength={80} />
+              <input className={cls("representanteApellidos", "form-control")} {...register("representanteApellidos")} placeholder="Ej. Morales Vega" autoComplete="family-name" maxLength={80} />
             </FormField>
-            <FormField label="Cédula del representante" error={err("representanteCedula")} hint={!touchedFields.representanteCedula ? "10 dígitos, cédula ecuatoriana" : undefined}>
-              <input className={cls("representanteCedula", "form-control")} value={form.representanteCedula} onChange={e => set("representanteCedula", e.target.value.replace(/\D/g,"").slice(0,10))} placeholder="1712345678" inputMode="numeric" maxLength={10} />
+            <FormField label="Cédula del representante" error={err("representanteCedula")} hint={!revisado("representanteCedula") ? "10 dígitos, cédula ecuatoriana" : undefined}>
+              <input className={cls("representanteCedula", "form-control")} {...register("representanteCedula")} placeholder="1712345678" inputMode="numeric" maxLength={10} />
             </FormField>
             <FormField label="Parentesco" error={err("parentesco")}>
-              <select className={cls("parentesco", "form-select")} value={form.parentesco} onChange={e => set("parentesco", e.target.value)}>
+              <select className={cls("parentesco", "form-select")} {...register("parentesco")}>
                 <option value="">Seleccione…</option>
                 {PARENTESCOS.map(p => <option key={p}>{p}</option>)}
               </select>
             </FormField>
-            <FormField label="Correo electrónico" error={err("representanteEmail")} hint={!touchedFields.representanteEmail ? "Ej. nombre@correo.com" : undefined}>
-              <input type="email" className={cls("representanteEmail", "form-control")} value={form.representanteEmail} onChange={e => set("representanteEmail", e.target.value)} placeholder="correo@ejemplo.com" autoComplete="email" />
+            <FormField label="Correo electrónico" error={err("representanteEmail")} hint={!revisado("representanteEmail") ? "Ej. nombre@correo.com" : undefined}>
+              <input type="email" className={cls("representanteEmail", "form-control")} {...register("representanteEmail")} placeholder="correo@ejemplo.com" autoComplete="email" />
             </FormField>
-            <FormField label="Teléfono del representante" error={err("representanteTelefono")} hint={!touchedFields.representanteTelefono ? "Ej. 0991234567" : undefined}>
-              <input className={cls("representanteTelefono", "form-control")} value={form.representanteTelefono} onChange={e => set("representanteTelefono", e.target.value.replace(/\D/g,"").slice(0,10))} placeholder="09XXXXXXXX" inputMode="numeric" maxLength={10} />
+            <FormField label="Teléfono del representante" error={err("representanteTelefono")} hint={!revisado("representanteTelefono") ? "Ej. 0991234567" : undefined}>
+              <input className={cls("representanteTelefono", "form-control")} {...register("representanteTelefono")} placeholder="09XXXXXXXX" inputMode="numeric" maxLength={10} />
             </FormField>
-            <FormField label="Contacto de emergencia" error={err("contactoEmergencia")} hint={!touchedFields.contactoEmergencia ? "Nombre y teléfono de contacto" : undefined}>
-              <input className={cls("contactoEmergencia", "form-control")} value={form.contactoEmergencia} onChange={e => set("contactoEmergencia", e.target.value)} placeholder="Ej. María Pérez 0991234567" maxLength={150} />
+            <FormField label="Contacto de emergencia" error={err("contactoEmergencia")} hint={!revisado("contactoEmergencia") ? "Nombre y teléfono de contacto" : undefined}>
+              <input className={cls("contactoEmergencia", "form-control")} {...register("contactoEmergencia")} placeholder="Ej. María Pérez 0991234567" maxLength={150} />
             </FormField>
           </div>
         </div>
@@ -469,23 +394,23 @@ export function MatriculaView() {
           <h2 className="card-header bg-white h6 mb-0">Procedencia y documentos</h2>
           <div className="card-body d-flex flex-column gap-3">
             <FormField label="Institución de procedencia" required={false}>
-              <input className={cls("institucionProcedencia", "form-control")} value={form.institucionProcedencia} onChange={e => set("institucionProcedencia", e.target.value)} placeholder="Nombre de la institución anterior" maxLength={150} />
+              <input className={cls("institucionProcedencia", "form-control")} {...register("institucionProcedencia")} placeholder="Nombre de la institución anterior" maxLength={150} />
             </FormField>
             <div>
               <label className="form-label">Documentos entregados <span className="text-danger">*</span></label>
-              <div className={`docs-box border rounded p-2 ${touchedFields.documentos ? (docsOk ? "is-valid" : "is-invalid") : ""}`}>
+              <div className={`docs-box border rounded p-2 ${revisado("documentos") ? (docsOk ? "is-valid" : "is-invalid") : ""}`}>
                 {DOCUMENTOS_REQUERIDOS.map(doc => (
                   <div className="form-check" key={doc.id}>
-                    <input className="form-check-input" type="checkbox" id={`doc-${doc.id}`}
-                      checked={form.documentos.includes(doc.id)} onChange={() => toggleDocumento(doc.id)} />
+                    <input className="form-check-input" type="checkbox" id={`doc-${doc.id}`} value={doc.id}
+                      {...register("documentos")} />
                     <label className="form-check-label" htmlFor={`doc-${doc.id}`}>{doc.label}</label>
                   </div>
                 ))}
               </div>
-              {touchedFields.documentos && (
+              {revisado("documentos") && (
                 docsOk
                   ? <div className="form-text text-primary fw-semibold"><CheckCircle size={12} className="me-1" style={{ verticalAlign: "-1px" }} />Documentación completa</div>
-                  : <div role="alert" className="invalid-feedback d-block"><AlertCircle size={12} className="me-1" style={{ verticalAlign: "-1px" }} aria-hidden="true" />{errors.documentos}</div>
+                  : <div role="alert" className="invalid-feedback d-block"><AlertCircle size={12} className="me-1" style={{ verticalAlign: "-1px" }} aria-hidden="true" />{errors.documentos?.message}</div>
               )}
             </div>
           </div>
@@ -514,10 +439,11 @@ export function MatriculaView() {
           </div>
         )}
         <div className="d-flex align-items-center justify-content-end gap-3 pb-4">
-          <button type="button" disabled={saving || loadingParalelos || errorParalelos !== null || paralelosOpciones.length === 0}
-            className={`btn ${attempted && !allOk ? "btn-danger" : "btn-primary"} d-flex align-items-center gap-2`} onClick={submit}>
+          {!isValid && <span className="small text-secondary">Complete los campos obligatorios para registrar.</span>}
+          <button type="button" disabled={!isValid || saving || loadingParalelos || errorParalelos !== null || paralelosOpciones.length === 0}
+            className="btn btn-primary d-flex align-items-center gap-2" onClick={() => void submit()}>
             {saving ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Save size={14} aria-hidden="true" />}
-            {saving ? "Registrando…" : attempted && !allOk ? "Corrija los campos marcados" : "Registrar matrícula"}
+            {saving ? "Registrando…" : "Registrar matrícula"}
           </button>
         </div>
       </div>

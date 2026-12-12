@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { CalendarDays, ExternalLink, Loader2, Plus, RefreshCw, Video } from "lucide-react";
+import { z } from "zod";
+import { Campo, CONTROL, MensajeError } from "../../forms/Campo";
+import { opcional, seleccion, texto } from "../../forms/reglas";
+import { aplicarErroresApi, useFormulario } from "../../forms/useFormulario";
 import type { RolSistema } from "../../api/auth";
 import { ApiError } from "../../api/client";
 import { asignaciones, type AsignacionOpcion } from "../../api/sagab";
@@ -40,7 +44,6 @@ export function VirtualClassroomsView({ rol, idEstudiante, embed = false }: {
   const [editor, setEditor] = useState<ClaseVirtual | "nueva" | null>(null);
   const [cancelar, setCancelar] = useState<ClaseVirtual | null>(null);
   const [actividad, setActividad] = useState<ClaseVirtual | null>(null);
-  const [textoActividad, setTextoActividad] = useState("");
   const [acceso, setAcceso] = useState<AccesoVideo | null>(null);
 
   const actualizar = useCallback(() => setCiclo(n => n + 1), []);
@@ -123,42 +126,67 @@ export function VirtualClassroomsView({ rol, idEstudiante, embed = false }: {
           {clase.estado !== "CANCELADA" && clase.estado !== "FINALIZADA" && rol !== "REPRESENTANTE" && <Btn type="button" onClick={() => void entrar(clase.idClase)} disabled={ocupado || !proveedor?.configurado}><Video size={15} aria-hidden="true" />Preparar acceso</Btn>}
           {gestiona && ["ERROR", "AGOTADO"].includes(clase.recordatorioEstado) && <Btn type="button" variant="secondary" disabled={ocupado} onClick={() => void realizar(() => aulasVirtuales.reintentarRecordatorios(clase.idClase), "Recordatorios preparados para reintentar.")}>Reintentar recordatorios</Btn>}
           {gestiona && clase.estado === "PROGRAMADA" && <><Btn type="button" variant="secondary" onClick={() => setEditor(clase)} disabled={ocupado}>Reprogramar</Btn><Btn type="button" variant="ghost" onClick={() => setCancelar(clase)} disabled={ocupado}>Cancelar clase</Btn></>}
-          {gestiona && clase.estado !== "CANCELADA" && <Btn type="button" variant="ghost" onClick={() => { setActividad(clase); setTextoActividad(clase.actividadPosterior ?? ""); }}>Actividad posterior</Btn>}
+          {gestiona && clase.estado !== "CANCELADA" && <Btn type="button" variant="ghost" onClick={() => setActividad(clase)}>Actividad posterior</Btn>}
           {rol !== "ADMIN" && <a className="inline-flex items-center rounded-lg px-3 py-2 text-sm font-medium text-[#1F4E79] underline" href={gestiona ? `/#/${rol === "SUPER_ADMIN" ? "grades" : "resources"}?asignacion=${clase.idAsignacion}` : "/#/materias"}>Materiales de la materia</a>}
         </div>
       </article>)}</div>}
     {editor && <EditorClase clase={editor === "nueva" ? null : editor} opciones={opciones} ocupado={ocupado}
       onClose={() => !ocupado && setEditor(null)} onSave={async datos => {
-        const ok = await realizar(() => aulasVirtuales.guardar(datos, editor === "nueva" ? undefined : editor.idClase), "Clase programada correctamente.");
+        let fallo: unknown = null;
+        const ok = await realizar(() => aulasVirtuales.guardar(datos, editor === "nueva" ? undefined : editor.idClase)
+          .catch((e: unknown) => { fallo = e; throw e; }), "Clase programada correctamente.");
         if (ok) setEditor(null);
+        return fallo;
       }} />}
     {cancelar && <Modal title="Cancelar clase virtual" onClose={() => !ocupado && setCancelar(null)} size="sm"><p className="mb-5 text-sm text-slate-700">Se cancelará «{cancelar.titulo}» y se impedirá el acceso a la sesión.</p><div className="flex justify-end gap-2"><Btn type="button" variant="secondary" onClick={() => setCancelar(null)} disabled={ocupado}>Volver</Btn><Btn type="button" variant="danger" disabled={ocupado} onClick={() => void realizar(() => aulasVirtuales.cancelar(cancelar), "Clase cancelada.").then(ok => { if (ok) setCancelar(null); })}>Confirmar cancelación</Btn></div></Modal>}
-    {actividad && <Modal title="Actividad posterior a la clase" onClose={() => !ocupado && setActividad(null)}><form onSubmit={e => { e.preventDefault(); void realizar(() => aulasVirtuales.actividad(actividad.idClase, textoActividad), "Actividad guardada.").then(ok => { if (ok) setActividad(null); }); }}><label className="text-sm font-medium">Indicaciones<textarea className={`${campo} mt-2 min-h-32`} maxLength={2000} value={textoActividad} onChange={e => setTextoActividad(e.target.value)} /></label><div className="mt-4 flex justify-end"><Btn disabled={ocupado}>Guardar actividad</Btn></div></form></Modal>}
+    {actividad && <Modal title="Actividad posterior a la clase" onClose={() => !ocupado && setActividad(null)}>
+      <ActividadForm inicial={actividad.actividadPosterior ?? ""} ocupado={ocupado}
+        onSave={texto => void realizar(() => aulasVirtuales.actividad(actividad.idClase, texto), "Actividad guardada.").then(ok => { if (ok) setActividad(null); })} />
+    </Modal>}
   </section>;
 }
 
+function ActividadForm({ inicial, ocupado, onSave }: { inicial: string; ocupado: boolean; onSave: (texto: string) => void }) {
+  const form = useFormulario<{ actividad: string }>(z.object({ actividad: texto(3, 2000) }), { actividad: inicial });
+  const { register, formState: { errors, isValid } } = form;
+  return <form noValidate onSubmit={form.handleSubmit(v => onSave(v.actividad.trim()))}>
+    <Campo label="Indicaciones" error={errors.actividad?.message}><textarea className={`${CONTROL} min-h-32`} maxLength={2000} {...register("actividad")} /></Campo>
+    <div className="mt-4 flex justify-end"><Btn type="submit" disabled={ocupado || !isValid}>Guardar actividad</Btn></div>
+  </form>;
+}
+
+// Mismas reglas que GuardarClaseRequest.
+const esquemaClase = z.object({
+  idAsignacion: seleccion, titulo: texto(3, 150), descripcion: opcional(2000),
+  inicio: z.string().min(1, "Campo obligatorio"), fin: z.string().min(1, "Campo obligatorio"),
+}).superRefine((v, ctx) => {
+  if (v.inicio && v.fin && v.fin <= v.inicio) ctx.addIssue({ code: "custom", path: ["fin"], message: "El fin debe ser posterior al inicio" });
+}, { when: () => true });
+
 function EditorClase({ clase, opciones, ocupado, onClose, onSave }: {
   clase: ClaseVirtual | null; opciones: AsignacionOpcion[]; ocupado: boolean; onClose: () => void;
-  onSave: (datos: import("./api").GuardarClase) => Promise<void>;
+  onSave: (datos: import("./api").GuardarClase) => Promise<unknown>;
 }) {
-  const [idAsignacion, setIdAsignacion] = useState(clase?.idAsignacion ?? opciones[0]?.idAsignacion ?? 0);
-  const [titulo, setTitulo] = useState(clase?.titulo ?? "");
-  const [descripcion, setDescripcion] = useState(clase?.descripcion ?? "");
-  const [inicio, setInicio] = useState(clase ? horaLocal(clase.inicio) : "");
-  const [fin, setFin] = useState(clase ? horaLocal(clase.fin) : "");
-  const [error, setError] = useState<string | null>(null);
-  return <Modal title={clase ? "Reprogramar clase" : "Programar clase virtual"} onClose={onClose}><form className="space-y-4" onSubmit={e => {
-    e.preventDefault();
-    if (!idAsignacion || !titulo.trim() || !inicio || !fin || new Date(fin) <= new Date(inicio)) { setError("Seleccione una asignación, título y horario de inicio y fin válidos."); return; }
-    setError(null);
-    void onSave({ idAsignacion, titulo: titulo.trim(), descripcion: descripcion.trim() || undefined, inicio: new Date(inicio).toISOString(), fin: new Date(fin).toISOString(), version: clase?.version });
-  }}>
-    <label className="block text-sm font-medium">Asignación<select className={`${campo} mt-1`} value={idAsignacion} onChange={e => setIdAsignacion(Number(e.target.value))} required disabled={!!clase || ocupado}>{opciones.map(a => <option key={a.idAsignacion} value={a.idAsignacion}>{a.materia} · {a.nivel} {a.seccion}</option>)}</select></label>
-    <label className="block text-sm font-medium">Título<input className={`${campo} mt-1`} required maxLength={150} value={titulo} onChange={e => setTitulo(e.target.value)} disabled={ocupado} /></label>
-    <label className="block text-sm font-medium">Descripción<textarea className={`${campo} mt-1`} maxLength={2000} value={descripcion} onChange={e => setDescripcion(e.target.value)} disabled={ocupado} /></label>
-    <div className="grid gap-3 sm:grid-cols-2"><label className="text-sm font-medium">Inicio<input className={`${campo} mt-1`} type="datetime-local" required value={inicio} onChange={e => setInicio(e.target.value)} disabled={ocupado} /></label><label className="text-sm font-medium">Fin<input className={`${campo} mt-1`} type="datetime-local" required min={inicio} value={fin} onChange={e => setFin(e.target.value)} disabled={ocupado} /></label></div>
+  const form = useFormulario<z.input<typeof esquemaClase>>(esquemaClase, {
+    idAsignacion: String(clase?.idAsignacion ?? opciones[0]?.idAsignacion ?? ""),
+    titulo: clase?.titulo ?? "", descripcion: clase?.descripcion ?? "",
+    inicio: clase ? horaLocal(clase.inicio) : "", fin: clase ? horaLocal(clase.fin) : "",
+  });
+  const { register, formState: { errors, isValid } } = form;
+  const enviar = form.handleSubmit(async v => {
+    const fallo = await onSave({ idAsignacion: Number(v.idAsignacion), titulo: v.titulo.trim(), descripcion: v.descripcion.trim() || undefined, inicio: new Date(v.inicio).toISOString(), fin: new Date(v.fin).toISOString(), version: clase?.version });
+    if (fallo) form.setError("root", { message: aplicarErroresApi(form, fallo) });
+  });
+  return <Modal title={clase ? "Reprogramar clase" : "Programar clase virtual"} onClose={onClose}><form className="space-y-4" onSubmit={enviar} noValidate>
+    <Campo label="Asignación" error={errors.idAsignacion?.message}><select className={CONTROL} {...register("idAsignacion")}>{opciones.filter(a => !clase || a.idAsignacion === clase.idAsignacion).map(a => <option key={a.idAsignacion} value={a.idAsignacion}>{a.materia} · {a.nivel} {a.seccion}</option>)}</select></Campo>
+    <Campo label="Título" error={errors.titulo?.message}><input className={CONTROL} maxLength={150} {...register("titulo")} /></Campo>
+    <Campo label="Descripción" error={errors.descripcion?.message}><textarea className={CONTROL} maxLength={2000} {...register("descripcion")} /></Campo>
+    <div className="grid gap-3 sm:grid-cols-2">
+      <Campo label="Inicio" error={errors.inicio?.message}><input className={CONTROL} type="datetime-local" {...register("inicio", { deps: ["fin"] })} /></Campo>
+      <Campo label="Fin" error={errors.fin?.message}><input className={CONTROL} type="datetime-local" {...register("fin")} /></Campo>
+    </div>
     <p className="text-xs text-slate-500">Ingrese las horas locales de su dispositivo. La agenda muestra el horario de Ecuador continental.</p>
-    {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-    <div className="flex justify-end gap-2"><Btn type="button" variant="secondary" onClick={onClose} disabled={ocupado}>Volver</Btn><Btn disabled={ocupado}>{ocupado ? "Guardando…" : "Guardar clase"}</Btn></div>
+    <MensajeError>{errors.root?.message}</MensajeError>
+    <div className="flex justify-end gap-2"><Btn type="button" variant="secondary" onClick={onClose} disabled={ocupado}>Volver</Btn><Btn type="submit" disabled={ocupado || !isValid}>{ocupado ? "Guardando…" : "Guardar clase"}</Btn></div>
   </form></Modal>;
 }

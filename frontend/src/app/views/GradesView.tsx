@@ -4,7 +4,7 @@ import { ApiError } from "../../api/client";
 import {
   estudiantes as estudiantesApi, calificaciones as calificacionesApi, recursosAcademicos as recursosApi,
   type AsignacionOpcion, type EstudianteConParalelo, type NotaBusquedaResponse,
-  type RecursoAcademicoResponse, type TipoRecursoAcademico, type LibroNotaResponse,
+  type RecursoAcademicoResponse, type LibroNotaResponse,
   type ActividadNotaResponse, type SolicitudCambioNotaResponse, type EstadoSolicitudCambioNota,
 } from "../../api/sagab";
 import { EmptyState } from "../components/EmptyState";
@@ -19,8 +19,28 @@ import { useAsignaciones } from "../hooks/useAsignaciones";
 import { useDebouncedSearch } from "../hooks/useDebouncedSearch";
 import { esRolAdministrativo, type RolSistema } from "../../api/auth";
 import { ClaseActivaDocente } from "../components/ClaseActivaDocente";
+import { z } from "zod";
+import { useWatch } from "react-hook-form";
+import { Campo, CONTROL, MensajeError } from "../../forms/Campo";
+import * as reglas from "../../forms/reglas";
+import { aplicarErroresApi, useFormulario } from "../../forms/useFormulario";
 
 const FILAS_POR_PAGINA = 15;
+
+const esquemaSolicitud = (notaActual: number | null | undefined) => z.object({
+  nota: reglas.numero(1, 10).refine(v => v === "" || reglas.aNumero(v) !== notaActual,
+    "La nueva nota debe ser diferente de la actual"),
+  motivo: reglas.texto(10, 500),
+});
+const esquemaResolucion = (rechazo: boolean) => z.object({
+  respuesta: rechazo ? reglas.texto(5, 500) : reglas.opcional(500),
+});
+const esquemaRecurso = z.object({
+  tipo: z.enum(["SILABO", "FORMATO"]),
+  nombre: reglas.texto(3, 150),
+  archivo: z.custom<File | null>().refine(Boolean, "Seleccione un archivo"),
+});
+const esquemaLink = z.object({ nombre: reglas.texto(3, 150), url: reglas.url });
 const ACCEPT_RECURSOS = ".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.zip,.rar,.jpg,.jpeg,.png,.webp,.gif,.mp4,.mov,.webm,.avi,.mp3,.m4a,.wav,.ogg,.txt,.csv";
 
 function tamanoArchivo(bytes: number | null): string {
@@ -125,8 +145,9 @@ function LibroAutomaticoDocente({ asignacion, idAsignacion, parcial, setParcial,
   const [actividadSeleccionada, setActividadSeleccionada] = useState<{
     actividad: ActividadNotaResponse; fila: LibroNotaResponse;
   } | null>(null);
-  const [notaNueva, setNotaNueva] = useState("");
-  const [motivo, setMotivo] = useState("");
+  const solicitudForm = useFormulario(esquemaSolicitud(actividadSeleccionada?.actividad.nota),
+    { nota: "", motivo: "" });
+  const motivo = useWatch({ control: solicitudForm.control, name: "motivo" });
   const [enviando, setEnviando] = useState(false);
   const cargaActual = useRef(0);
 
@@ -175,33 +196,27 @@ function LibroAutomaticoDocente({ asignacion, idAsignacion, parcial, setParcial,
   const abrirSolicitud = (fila: LibroNotaResponse, actividad: ActividadNotaResponse) => {
     if (actividad.idEntrega == null || actividad.nota == null || actividad.solicitudPendiente) return;
     setActividadSeleccionada({ fila, actividad });
-    setNotaNueva("");
-    setMotivo("");
+    solicitudForm.reset();
   };
 
-  const enviarSolicitud = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const enviarSolicitud = (evento?: React.BaseSyntheticEvent) => solicitudForm.handleSubmit(async datos => {
     if (!actividadSeleccionada?.actividad.idEntrega) return;
-    const nota = Number(notaNueva);
-    if (!Number.isFinite(nota) || nota < 1 || nota > 10 || motivo.trim().length < 10) return;
     setEnviando(true);
     try {
       await calificacionesApi.solicitarCambio(
-        actividadSeleccionada.actividad.idEntrega, nota, motivo.trim());
+        actividadSeleccionada.actividad.idEntrega, reglas.aNumero(datos.nota), datos.motivo.trim());
       toast.success("Solicitud enviada a Secretaría");
       window.dispatchEvent(new CustomEvent("sagab:notificaciones-actualizadas"));
       setActividadSeleccionada(null);
       await cargar();
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "No se pudo enviar la solicitud.");
+      toast.error(aplicarErroresApi(solicitudForm, e, { notaNueva: "nota", notaSolicitada: "nota" }, "No se pudo enviar la solicitud."));
     } finally {
       setEnviando(false);
     }
-  };
+  })(evento);
 
   const actividades = libro[0]?.actividades ?? [];
-  const solicitudPendiente = actividadSeleccionada?.actividad.nota != null
-    && Number(notaNueva) === actividadSeleccionada.actividad.nota;
 
   return (
     <div className="space-y-4">
@@ -300,12 +315,15 @@ function LibroAutomaticoDocente({ asignacion, idAsignacion, parcial, setParcial,
       </section>
 
       {actividadSeleccionada && <Modal title="Solicitar cambio de nota" onClose={() => !enviando && setActividadSeleccionada(null)}>
-        <form onSubmit={enviarSolicitud} className="space-y-4">
+        <form noValidate onSubmit={enviarSolicitud} className="space-y-4">
           <div className="rounded-lg bg-blue-50 p-3 text-sm"><p className="font-semibold text-[#1F4E79]">{actividadSeleccionada.actividad.titulo}</p><p className="mt-1 text-xs text-blue-800">{actividadSeleccionada.fila.estudiante} · {actividadSeleccionada.fila.curso} · Parcial {parcial}</p><p className="mt-2">Nota actual: <strong>{actividadSeleccionada.actividad.nota}</strong></p></div>
-          <div><label className="mb-1 block text-xs font-semibold text-gray-700">Nueva nota solicitada *</label><input type="number" min="1" max="10" step="0.01" required value={notaNueva} onChange={e => setNotaNueva(e.target.value)} className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-[#2E75B6] focus:ring-2 focus:ring-blue-100" /></div>
-          <div><label className="mb-1 block text-xs font-semibold text-gray-700">Razón del cambio *</label><textarea required minLength={10} maxLength={500} rows={4} value={motivo} onChange={e => setMotivo(e.target.value)} placeholder="Explique claramente por qué debe corregirse esta nota…" className="w-full resize-y rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-[#2E75B6] focus:ring-2 focus:ring-blue-100" /><p className="mt-1 text-right text-[11px] text-gray-500">{motivo.length}/500 · mínimo 10 caracteres</p></div>
-          {solicitudPendiente && <p role="alert" className="text-xs text-red-600">La nueva nota debe ser diferente de la actual.</p>}
-          <div className="flex justify-end gap-2"><Btn type="button" variant="secondary" onClick={() => setActividadSeleccionada(null)} disabled={enviando}>Cancelar</Btn><Btn disabled={enviando || motivo.trim().length < 10 || !notaNueva || solicitudPendiente}>{enviando ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}Enviar a Secretaría</Btn></div>
+          <Campo label="Nueva nota solicitada *" error={solicitudForm.formState.errors.nota?.message}>
+            <input inputMode="decimal" className={CONTROL} {...solicitudForm.register("nota")} />
+          </Campo>
+          <Campo label="Razón del cambio *" error={solicitudForm.formState.errors.motivo?.message} hint={`${motivo.length}/500 · mínimo 10 caracteres`}>
+            <textarea maxLength={500} rows={4} placeholder="Explique claramente por qué debe corregirse esta nota…" className={CONTROL} {...solicitudForm.register("motivo")} />
+          </Campo>
+          <div className="flex justify-end gap-2"><Btn type="button" variant="secondary" onClick={() => setActividadSeleccionada(null)} disabled={enviando}>Cancelar</Btn><Btn disabled={enviando || !solicitudForm.formState.isValid}>{enviando ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}Enviar a Secretaría</Btn></div>
         </form>
       </Modal>}
     </div>
@@ -320,7 +338,7 @@ function SolicitudesSecretaria({ toast }: { toast: ReturnType<typeof useToast> }
   const [error, setError] = useState<string | null>(null);
   const [seleccion, setSeleccion] = useState<SolicitudCambioNotaResponse | null>(null);
   const [decision, setDecision] = useState<"APROBAR" | "RECHAZAR">("APROBAR");
-  const [respuesta, setRespuesta] = useState("");
+  const resolucionForm = useFormulario(esquemaResolucion(decision === "RECHAZAR"), { respuesta: "" }, { mode: "all" });
   const [resolviendo, setResolviendo] = useState(false);
 
   const cargar = useCallback(async () => {
@@ -338,12 +356,11 @@ function SolicitudesSecretaria({ toast }: { toast: ReturnType<typeof useToast> }
   const abrir = (solicitud: SolicitudCambioNotaResponse, proximaDecision: "APROBAR" | "RECHAZAR") => {
     setSeleccion(solicitud);
     setDecision(proximaDecision);
-    setRespuesta("");
+    resolucionForm.reset();
   };
 
-  const resolver = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!seleccion || (decision === "RECHAZAR" && !respuesta.trim())) return;
+  const resolver = (evento?: React.BaseSyntheticEvent) => resolucionForm.handleSubmit(async ({ respuesta }) => {
+    if (!seleccion) return;
     setResolviendo(true);
     try {
       await calificacionesApi.resolverSolicitud(seleccion.idSolicitud, decision, respuesta.trim() || undefined);
@@ -352,9 +369,9 @@ function SolicitudesSecretaria({ toast }: { toast: ReturnType<typeof useToast> }
       setSeleccion(null);
       await cargar();
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "No se pudo resolver la solicitud.");
+      toast.error(aplicarErroresApi(resolucionForm, e, {}, "No se pudo resolver la solicitud."));
     } finally { setResolviendo(false); }
-  };
+  })(evento);
 
   return <div className="space-y-4">
     <div className="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-4 shadow-sm sm:flex-row sm:items-end sm:justify-between">
@@ -372,7 +389,11 @@ function SolicitudesSecretaria({ toast }: { toast: ReturnType<typeof useToast> }
       {s.estado === "PENDIENTE" && <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:justify-end"><Btn variant="secondary" onClick={() => abrir(s, "RECHAZAR")}><XCircle size={14} />Rechazar</Btn><Btn onClick={() => abrir(s, "APROBAR")}><CheckCircle2 size={14} />Aprobar cambio</Btn></div>}
     </article>)}</div>}
     {seleccion && <Modal title={decision === "APROBAR" ? "Aprobar cambio de nota" : "Rechazar solicitud"} onClose={() => !resolviendo && setSeleccion(null)}>
-      <form onSubmit={resolver} className="space-y-4"><div className={`rounded-lg p-3 text-sm ${decision === "APROBAR" ? "bg-green-50 text-green-900" : "bg-red-50 text-red-900"}`}><p className="font-semibold">{seleccion.estudiante} · {seleccion.actividad}</p><p className="mt-1">Nota: <strong>{seleccion.notaActual} → {seleccion.notaSolicitada}</strong></p>{decision === "APROBAR" && <p className="mt-2 text-xs">Al aprobar, la nota se actualizará inmediatamente y se notificará al estudiante y su representante.</p>}</div><div><label className="mb-1 block text-xs font-semibold text-gray-700">{decision === "RECHAZAR" ? "Razón del rechazo *" : "Respuesta para el docente (opcional)"}</label><textarea rows={4} required={decision === "RECHAZAR"} maxLength={500} value={respuesta} onChange={e => setRespuesta(e.target.value)} className="w-full resize-y rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-[#2E75B6] focus:ring-2 focus:ring-blue-100" /></div><div className="flex justify-end gap-2"><Btn type="button" variant="secondary" onClick={() => setSeleccion(null)} disabled={resolviendo}>Cancelar</Btn><Btn disabled={resolviendo || (decision === "RECHAZAR" && !respuesta.trim())}>{resolviendo ? <Loader2 size={14} className="animate-spin" /> : decision === "APROBAR" ? <CheckCircle2 size={14} /> : <XCircle size={14} />}{decision === "APROBAR" ? "Confirmar aprobación" : "Confirmar rechazo"}</Btn></div></form>
+      <form noValidate onSubmit={resolver} className="space-y-4"><div className={`rounded-lg p-3 text-sm ${decision === "APROBAR" ? "bg-green-50 text-green-900" : "bg-red-50 text-red-900"}`}><p className="font-semibold">{seleccion.estudiante} · {seleccion.actividad}</p><p className="mt-1">Nota: <strong>{seleccion.notaActual} → {seleccion.notaSolicitada}</strong></p>{decision === "APROBAR" && <p className="mt-2 text-xs">Al aprobar, la nota se actualizará inmediatamente y se notificará al estudiante y su representante.</p>}</div>
+        <Campo label={decision === "RECHAZAR" ? "Razón del rechazo *" : "Respuesta para el docente (opcional)"} error={resolucionForm.formState.errors.respuesta?.message}>
+          <textarea rows={4} maxLength={500} className={CONTROL} {...resolucionForm.register("respuesta")} />
+        </Campo>
+        <div className="flex justify-end gap-2"><Btn type="button" variant="secondary" onClick={() => setSeleccion(null)} disabled={resolviendo}>Cancelar</Btn><Btn disabled={resolviendo || !resolucionForm.formState.isValid}>{resolviendo ? <Loader2 size={14} className="animate-spin" /> : decision === "APROBAR" ? <CheckCircle2 size={14} /> : <XCircle size={14} />}{decision === "APROBAR" ? "Confirmar aprobación" : "Confirmar rechazo"}</Btn></div></form>
     </Modal>}
   </div>;
 }
@@ -386,13 +407,13 @@ function RecursosAcademicosTab({ idAsignacion, toast }: { idAsignacion: number; 
   const cargaActual = useRef(0);
   const asignacionActual = useRef(idAsignacion);
 
-  const [tipoArchivo, setTipoArchivo] = useState<Exclude<TipoRecursoAcademico, "LINK_CLASE">>("SILABO");
-  const [nombreArchivo, setNombreArchivo] = useState("");
-  const [archivo, setArchivo] = useState<File | null>(null);
+  const recursoForm = useFormulario(esquemaRecurso, { tipo: "SILABO", nombre: "", archivo: null });
+  const { reset: resetRecurso } = recursoForm;
+  const archivo = useWatch({ control: recursoForm.control, name: "archivo" });
   const [subiendoArchivo, setSubiendoArchivo] = useState(false);
 
-  const [nombreLink, setNombreLink] = useState("");
-  const [urlLink, setUrlLink] = useState("");
+  const linkForm = useFormulario(esquemaLink, { nombre: "", url: "" });
+  const { reset: resetLink } = linkForm;
   const [publicandoLink, setPublicandoLink] = useState(false);
 
   const invalidarCarga = useCallback(() => {
@@ -423,63 +444,57 @@ function RecursosAcademicosTab({ idAsignacion, toast }: { idAsignacion: number; 
     setRecursos([]);
     setError(null);
     setConfirmacion(null);
-    setTipoArchivo("SILABO");
-    setNombreArchivo("");
-    setArchivo(null);
-    setNombreLink("");
-    setUrlLink("");
+    resetRecurso();
+    resetLink();
     void cargar();
     return invalidarCarga;
-  }, [cargar, idAsignacion, invalidarCarga]);
+  }, [cargar, idAsignacion, invalidarCarga, resetLink, resetRecurso]);
 
   const refrescarTrasGuardar = async (asignacionObjetivo: number, mensaje: string) => {
     const actualizado = await cargar();
     if (!actualizado && asignacionActual.current === asignacionObjetivo) toast.error(mensaje);
   };
 
-  const subirArchivo = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!archivo || !nombreArchivo.trim()) return;
+  const subirArchivo = (evento?: React.BaseSyntheticEvent) => recursoForm.handleSubmit(async datos => {
+    if (!datos.archivo) return;
     setSubiendoArchivo(true);
     try {
       const asignacionObjetivo = idAsignacion;
-      const nombreGuardado = nombreArchivo.trim();
-      const publicado = await recursosApi.subirArchivo(asignacionObjetivo, tipoArchivo, nombreGuardado, archivo);
+      const nombreGuardado = datos.nombre.trim();
+      const publicado = await recursosApi.subirArchivo(asignacionObjetivo, datos.tipo, nombreGuardado, datos.archivo);
       if (asignacionActual.current !== asignacionObjetivo) return;
       setRecursos(prev => [publicado, ...prev.filter(r => r.idRecurso !== publicado.idRecurso)]);
       toast.success("Recurso publicado correctamente");
       setConfirmacion(`“${nombreGuardado}” quedó publicado correctamente.`);
-      setNombreArchivo(""); setArchivo(null);
+      resetRecurso({ tipo: datos.tipo, nombre: "", archivo: null });
       await refrescarTrasGuardar(asignacionObjetivo,
         "El recurso se publicó, pero no se pudo actualizar el listado. No vuelva a publicarlo; reintente la carga.");
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "No se pudo publicar el recurso.");
+      toast.error(aplicarErroresApi(recursoForm, err, {}, "No se pudo publicar el recurso."));
     } finally {
       setSubiendoArchivo(false);
     }
-  };
+  })(evento);
 
-  const publicarLink = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!nombreLink.trim() || !urlLink.trim()) return;
+  const publicarLink = (evento?: React.BaseSyntheticEvent) => linkForm.handleSubmit(async datos => {
     setPublicandoLink(true);
     try {
       const asignacionObjetivo = idAsignacion;
-      const nombreGuardado = nombreLink.trim();
-      const publicado = await recursosApi.crearLink(asignacionObjetivo, nombreGuardado, urlLink.trim());
+      const nombreGuardado = datos.nombre.trim();
+      const publicado = await recursosApi.crearLink(asignacionObjetivo, nombreGuardado, datos.url.trim());
       if (asignacionActual.current !== asignacionObjetivo) return;
       setRecursos(prev => [publicado, ...prev.filter(r => r.idRecurso !== publicado.idRecurso)]);
       toast.success("Link de clase publicado correctamente");
       setConfirmacion(`“${nombreGuardado}” quedó publicado correctamente.`);
-      setNombreLink(""); setUrlLink("");
+      resetLink();
       await refrescarTrasGuardar(asignacionObjetivo,
         "El enlace se publicó, pero no se pudo actualizar el listado. No vuelva a publicarlo; reintente la carga.");
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "No se pudo publicar el link.");
+      toast.error(aplicarErroresApi(linkForm, err, { urlExterna: "url" }, "No se pudo publicar el link."));
     } finally {
       setPublicandoLink(false);
     }
-  };
+  })(evento);
 
   const descargar = async (idRecurso: number) => {
     try {
@@ -499,47 +514,38 @@ function RecursosAcademicosTab({ idAsignacion, toast }: { idAsignacion: number; 
     )}
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
       <div className="space-y-4">
-        <form onSubmit={subirArchivo} className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 space-y-3">
+        <form noValidate onSubmit={subirArchivo} className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 space-y-3">
           <p className="text-xs font-semibold text-gray-600 uppercase tracking-widest">Publicar recurso académico</p>
           <div className="flex flex-col gap-3 sm:flex-row">
-            <div className="flex-1">
-              <label htmlFor="recurso-tipo" className="block text-[10px] font-semibold text-gray-600 uppercase tracking-widest mb-1">Tipo</label>
-              <select id="recurso-tipo" value={tipoArchivo} onChange={e => setTipoArchivo(e.target.value as typeof tipoArchivo)}
-                className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6] bg-white">
+            <Campo label="Tipo" className="flex-1">
+              <select className={CONTROL} {...recursoForm.register("tipo")}>
                 <option value="SILABO">Sílabo</option>
                 <option value="FORMATO">Formato</option>
               </select>
-            </div>
-            <div className="flex-1">
-              <label htmlFor="recurso-nombre" className="block text-[10px] font-semibold text-gray-600 uppercase tracking-widest mb-1">Nombre</label>
-              <input id="recurso-nombre" value={nombreArchivo} onChange={e => setNombreArchivo(e.target.value)} required maxLength={150}
-                placeholder="Ej. Sílabo 2026"
-                className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6]" />
-            </div>
+            </Campo>
+            <Campo label="Nombre" className="flex-1" error={recursoForm.formState.errors.nombre?.message}>
+              <input maxLength={150} placeholder="Ej. Sílabo 2026" className={CONTROL} {...recursoForm.register("nombre")} />
+            </Campo>
           </div>
-          <FileUpload accept={ACCEPT_RECURSOS} maxSizeMb={100} value={archivo} onFileSelected={setArchivo}
+          <FileUpload accept={ACCEPT_RECURSOS} maxSizeMb={100} value={archivo}
+            onFileSelected={f => recursoForm.setValue("archivo", f, { shouldValidate: true, shouldDirty: true })}
             disabled={subiendoArchivo} label="PDF, Office, imagen, video, audio, ZIP/RAR, TXT o CSV (máx. 100 MB)" />
-          <Btn disabled={subiendoArchivo || !archivo || !nombreArchivo.trim()}>
+          <MensajeError>{recursoForm.formState.errors.archivo?.message}</MensajeError>
+          <Btn disabled={subiendoArchivo || !recursoForm.formState.isValid}>
             {subiendoArchivo ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Send size={14} aria-hidden="true" />}
             Publicar
           </Btn>
         </form>
 
-        <form onSubmit={publicarLink} className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 space-y-3">
+        <form noValidate onSubmit={publicarLink} className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 space-y-3">
           <p className="text-xs font-semibold text-gray-600 uppercase tracking-widest">Publicar link de clase virtual</p>
-          <div>
-            <label htmlFor="link-nombre" className="block text-[10px] font-semibold text-gray-600 uppercase tracking-widest mb-1">Nombre</label>
-            <input id="link-nombre" value={nombreLink} onChange={e => setNombreLink(e.target.value)} required maxLength={150}
-              placeholder="Ej. Clase virtual — Zoom"
-              className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6]" />
-          </div>
-          <div>
-            <label htmlFor="link-url" className="block text-[10px] font-semibold text-gray-600 uppercase tracking-widest mb-1">URL</label>
-            <input id="link-url" type="url" value={urlLink} onChange={e => setUrlLink(e.target.value)} required
-              placeholder="https://…"
-              className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6]" />
-          </div>
-          <Btn disabled={publicandoLink || !nombreLink.trim() || !urlLink.trim()}>
+          <Campo label="Nombre" error={linkForm.formState.errors.nombre?.message}>
+            <input maxLength={150} placeholder="Ej. Clase virtual — Zoom" className={CONTROL} {...linkForm.register("nombre")} />
+          </Campo>
+          <Campo label="URL" error={linkForm.formState.errors.url?.message}>
+            <input type="url" placeholder="https://…" className={CONTROL} {...linkForm.register("url")} />
+          </Campo>
+          <Btn disabled={publicandoLink || !linkForm.formState.isValid}>
             {publicandoLink ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Link2 size={14} aria-hidden="true" />}
             Publicar link
           </Btn>

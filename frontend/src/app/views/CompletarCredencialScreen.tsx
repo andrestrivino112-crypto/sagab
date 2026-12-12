@@ -1,15 +1,25 @@
 import { useEffect, useState } from "react";
+import { z } from "zod";
+import { MensajeError } from "../../forms/Campo";
+import { useFormulario } from "../../forms/useFormulario";
 import { AlertCircle, CheckCircle2, Eye, EyeOff, KeyRound, Loader2 } from "lucide-react";
 import { completarCredencial, type TipoEnlaceCredencial } from "../../api/auth";
 import { ApiError } from "../../api/client";
 import { AeroBackdrop } from "../components/AeroBackdrop";
 import { Btn } from "../components/Btn";
 import {
-  PASSWORD_LENGTH_MESSAGE,
-  PASSWORD_MAX_LENGTH,
-  PASSWORD_MIN_LENGTH,
-  passwordLengthIsValid,
+  PASSWORD_LENGTH_MESSAGE, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, passwordLengthIsValid,
 } from "../passwordPolicy";
+
+const esquema = z.object({
+  clave: z.string().min(1, "Campo obligatorio")
+    .refine(clave => clave === "" || passwordLengthIsValid(clave), PASSWORD_LENGTH_MESSAGE),
+  confirmacion: z.string().min(1, "Campo obligatorio"),
+}).superRefine((v, ctx) => {
+  if (v.confirmacion && v.clave !== v.confirmacion) {
+    ctx.addIssue({ code: "custom", path: ["confirmacion"], message: "Las contraseñas no coinciden." });
+  }
+});
 
 export function CompletarCredencialScreen({ tipo, tokenInicial, onOcultarToken, onVolver }: {
   tipo: TipoEnlaceCredencial;
@@ -19,8 +29,8 @@ export function CompletarCredencialScreen({ tipo, tokenInicial, onOcultarToken, 
 }) {
   // Capturamos el secreto una sola vez y borramos la consulta de la URL inmediatamente.
   const [token] = useState(tokenInicial);
-  const [clave, setClave] = useState("");
-  const [confirmacion, setConfirmacion] = useState("");
+  const { register, handleSubmit, formState: { errors, isValid } } =
+    useFormulario(esquema, { clave: "", confirmacion: "" });
   const [mostrar, setMostrar] = useState(false);
   const [loading, setLoading] = useState(false);
   const [completado, setCompletado] = useState(false);
@@ -28,13 +38,8 @@ export function CompletarCredencialScreen({ tipo, tokenInicial, onOcultarToken, 
 
   useEffect(() => { onOcultarToken(); }, [onOcultarToken]);
 
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const submit = handleSubmit(async ({ clave }) => {
     if (!token) { setError("El enlace no es válido o está incompleto."); return; }
-    if (!passwordLengthIsValid(clave)) {
-      setError(PASSWORD_LENGTH_MESSAGE); return;
-    }
-    if (clave !== confirmacion) { setError("Las contraseñas no coinciden."); return; }
     setLoading(true);
     setError(null);
     try {
@@ -47,7 +52,7 @@ export function CompletarCredencialScreen({ tipo, tokenInicial, onOcultarToken, 
     } finally {
       setLoading(false);
     }
-  };
+  });
 
   const titulo = tipo === "activacion" ? "Activar cuenta" : "Restablecer contraseña";
   return (
@@ -79,8 +84,7 @@ export function CompletarCredencialScreen({ tipo, tokenInicial, onOcultarToken, 
               )}
               <label htmlFor="credencial-clave" className="mb-1.5 block text-sm font-medium text-gray-700">Nueva contraseña</label>
               <div className="relative">
-                <input id="credencial-clave" type={mostrar ? "text" : "password"} value={clave}
-                  onChange={event => setClave(event.target.value)}
+                <input id="credencial-clave" type={mostrar ? "text" : "password"} {...register("clave")} aria-invalid={!!errors.clave}
                   minLength={PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_LENGTH}
                   autoComplete="new-password" autoFocus aria-describedby="credencial-ayuda"
                   className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 pr-11 text-sm outline-none focus:border-[#2E75B6] focus:ring-2 focus:ring-[#2E75B6]/20" />
@@ -90,18 +94,21 @@ export function CompletarCredencialScreen({ tipo, tokenInicial, onOcultarToken, 
                   {mostrar ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}
                 </button>
               </div>
+              <MensajeError>{errors.clave?.message}</MensajeError>
               <p id="credencial-ayuda" className="mt-1 text-xs leading-5 text-gray-500">
                 Entre 8 y 64 caracteres; no use su nombre, usuario, correo ni documento.
               </p>
 
               <label htmlFor="credencial-confirmacion" className="mb-1.5 mt-4 block text-sm font-medium text-gray-700">Confirmar contraseña</label>
               <input id="credencial-confirmacion" type={mostrar ? "text" : "password"}
-                value={confirmacion} onChange={event => setConfirmacion(event.target.value)}
-                minLength={PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_LENGTH}
+                {...register("confirmacion")} aria-invalid={!!errors.confirmacion}
+                maxLength={PASSWORD_MAX_LENGTH}
                 autoComplete="new-password"
                 className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#2E75B6] focus:ring-2 focus:ring-[#2E75B6]/20" />
 
-              <Btn size="lg" className="mt-6 w-full" disabled={loading || !token}>
+              <MensajeError>{errors.confirmacion?.message}</MensajeError>
+
+              <Btn size="lg" className="mt-6 w-full" disabled={loading || !token || !isValid}>
                 {loading ? <><Loader2 size={16} className="animate-spin" aria-hidden="true" />Guardando…</> : "Guardar contraseña"}
               </Btn>
               {!token && <p className="mt-3 text-center text-xs text-red-700">Solicite un enlace nuevo; este no contiene un token válido.</p>}

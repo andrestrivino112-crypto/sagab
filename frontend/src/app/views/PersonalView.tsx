@@ -1,3 +1,8 @@
+import { z } from "zod";
+import { useWatch } from "react-hook-form";
+import { Campo, CONTROL, MensajeError } from "../../forms/Campo";
+import * as reglas from "../../forms/reglas";
+import { aplicarErroresApi, useFormulario } from "../../forms/useFormulario";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertCircle, BookOpen, CheckCircle2, ChevronDown, Layers3, Loader2, Pencil, Search, Trash2, UserPlus, Users, X } from "lucide-react";
 import { ApiError } from "../../api/client";
@@ -19,7 +24,17 @@ const ROLES: { v: RolPersonal; l: string }[] = [
 const ROL_BADGE: Record<string, BadgeVariant> = { ADMIN: "success", DOCENTE: "info" };
 const ROL_LABEL: Record<string, string> = { ADMIN: "Secretaría", DOCENTE: "Docente" };
 
+const esquemaCuenta = z.object({
+  nombres: reglas.nombre(), apellidos: reglas.nombre(), cedula: reglas.cedula,
+  telefono: reglas.telefonoOpcional, email: reglas.correo,
+  rol: z.enum(["ADMIN", "DOCENTE"]), tituloDocente: reglas.opcional(80),
+});
 const VACIO = { nombres: "", apellidos: "", cedula: "", email: "", telefono: "", rol: "DOCENTE" as RolPersonal, tituloDocente: "" };
+
+const esquemaAsignacion = z.object({
+  idDocente: reglas.seleccion, idPeriodo: reglas.seleccion, idParalelo: reglas.seleccion,
+  idsMaterias: z.array(z.string()).min(1, "Seleccione al menos una materia").max(20, "Máximo 20 materias"),
+});
 
 const mensajeError = (valor: unknown, respaldo: string) =>
   valor instanceof ApiError ? valor.message : respaldo;
@@ -31,7 +46,9 @@ const iniciales = (nombre: string) => nombre.trim().split(/\s+/).slice(0, 2)
 
 export function PersonalView() {
   const toast = useToast();
-  const [form, setForm] = useState(VACIO);
+  const form = useFormulario(esquemaCuenta, VACIO);
+  const { register, formState: { errors, isValid } } = form;
+  const rol = useWatch({ control: form.control, name: "rol" });
   const [guardando, setGuardando] = useState(false);
   const [creado, setCreado] = useState<PersonalResponse | null>(null);
 
@@ -51,98 +68,74 @@ export function PersonalView() {
 
   useEffect(() => { cargar(); }, [cargar]);
 
-  const set = <K extends keyof typeof VACIO>(campo: K, valor: (typeof VACIO)[K]) =>
-    setForm(p => ({ ...p, [campo]: valor }));
-
-  const crear = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const crear = form.handleSubmit(async datos => {
     setGuardando(true);
     setCreado(null);
     try {
       const resp = await personalApi.crear({
-        nombres: form.nombres.trim(),
-        apellidos: form.apellidos.trim(),
-        cedula: form.cedula,
-        email: form.email.trim(),
-        telefono: form.telefono.trim() || undefined,
-        rol: form.rol,
-        tituloDocente: form.rol === "DOCENTE" ? (form.tituloDocente.trim() || undefined) : undefined,
+        nombres: datos.nombres.trim(),
+        apellidos: datos.apellidos.trim(),
+        cedula: datos.cedula,
+        email: datos.email.trim(),
+        telefono: datos.telefono.trim() || undefined,
+        rol: datos.rol,
+        tituloDocente: datos.rol === "DOCENTE" ? (datos.tituloDocente.trim() || undefined) : undefined,
       });
       setCreado(resp);
       toast.success("Cuenta creada correctamente");
-      setForm(VACIO);
+      form.reset();
       cargar();
       if (resp.rol === "DOCENTE") setCatalogRevision(revision => revision + 1);
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "No se pudo crear la cuenta.");
+      toast.error(aplicarErroresApi(form, err, {}, "No se pudo crear la cuenta."));
     } finally {
       setGuardando(false);
     }
-  };
+  });
 
   return (
     <div>
       <TopBar title="Personal" subtitle="Administrar cuentas de Secretaría, docentes y sus asignaciones académicas" />
       <div className="grid grid-cols-1 gap-4 p-4 sm:p-6 lg:grid-cols-2">
         <div>
-          <form onSubmit={crear} className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 space-y-3">
+          <form noValidate onSubmit={crear} className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 space-y-3">
             <p className="text-xs font-semibold text-gray-600 uppercase tracking-widest">Nueva cuenta</p>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label htmlFor="p-nombres" className="block text-[10px] font-semibold text-gray-600 uppercase tracking-widest mb-1">Nombres</label>
-                <input id="p-nombres" value={form.nombres} onChange={e => set("nombres", e.target.value)} required minLength={3} maxLength={80}
-                  placeholder="Ej. Paola Andrea"
-                  className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6]" />
-              </div>
-              <div>
-                <label htmlFor="p-apellidos" className="block text-[10px] font-semibold text-gray-600 uppercase tracking-widest mb-1">Apellidos</label>
-                <input id="p-apellidos" value={form.apellidos} onChange={e => set("apellidos", e.target.value)} required minLength={3} maxLength={80}
-                  placeholder="Ej. Vintimilla Ruiz"
-                  className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6]" />
-              </div>
+              <Campo label="Nombres" error={errors.nombres?.message}>
+                <input maxLength={80} placeholder="Ej. Paola Andrea" className={CONTROL} {...register("nombres")} />
+              </Campo>
+              <Campo label="Apellidos" error={errors.apellidos?.message}>
+                <input maxLength={80} placeholder="Ej. Vintimilla Ruiz" className={CONTROL} {...register("apellidos")} />
+              </Campo>
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label htmlFor="p-cedula" className="block text-[10px] font-semibold text-gray-600 uppercase tracking-widest mb-1">Cédula</label>
-                <input id="p-cedula" value={form.cedula} onChange={e => set("cedula", e.target.value.replace(/\D/g, "").slice(0, 10))}
-                  required inputMode="numeric" maxLength={10} placeholder="1712345678"
-                  className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6]" />
-              </div>
-              <div>
-                <label htmlFor="p-telefono" className="block text-[10px] font-semibold text-gray-600 uppercase tracking-widest mb-1">Teléfono (opcional)</label>
-                <input id="p-telefono" value={form.telefono} onChange={e => set("telefono", e.target.value.replace(/\D/g, "").slice(0, 10))}
-                  inputMode="numeric" maxLength={10} placeholder="0991234567"
-                  className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6]" />
-              </div>
+              <Campo label="Cédula" error={errors.cedula?.message}>
+                <input inputMode="numeric" placeholder="1712345678" className={CONTROL} {...register("cedula")} />
+              </Campo>
+              <Campo label="Teléfono (opcional)" error={errors.telefono?.message}>
+                <input inputMode="numeric" placeholder="0991234567" className={CONTROL} {...register("telefono")} />
+              </Campo>
             </div>
 
-            <div>
-              <label htmlFor="p-email" className="block text-[10px] font-semibold text-gray-600 uppercase tracking-widest mb-1">Correo institucional</label>
-              <input id="p-email" type="email" value={form.email} onChange={e => set("email", e.target.value)} required maxLength={120}
-                placeholder="nombre@institucion.edu.ec"
-                className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6]" />
-            </div>
+            <Campo label="Correo institucional" error={errors.email?.message}>
+              <input type="email" maxLength={120} placeholder="nombre@institucion.edu.ec" className={CONTROL} {...register("email")} />
+            </Campo>
 
-            <div>
-              <label htmlFor="p-rol" className="block text-[10px] font-semibold text-gray-600 uppercase tracking-widest mb-1">Rol</label>
-              <select id="p-rol" value={form.rol} onChange={e => set("rol", e.target.value as RolPersonal)}
-                className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6] bg-white">
+            <Campo label="Rol">
+              <select className={CONTROL} {...register("rol")}>
                 {ROLES.map(r => <option key={r.v} value={r.v}>{r.l}</option>)}
               </select>
-            </div>
+            </Campo>
 
-            {form.rol === "DOCENTE" && (
-              <div>
-                <label htmlFor="p-titulo" className="block text-[10px] font-semibold text-gray-600 uppercase tracking-widest mb-1">Título (opcional)</label>
-                <input id="p-titulo" value={form.tituloDocente} onChange={e => set("tituloDocente", e.target.value)} maxLength={80}
-                  placeholder="Ej. Lcda. en Educación"
-                  className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6]" />
-              </div>
+            {rol === "DOCENTE" && (
+              <Campo label="Título (opcional)" error={errors.tituloDocente?.message}>
+                <input maxLength={80} placeholder="Ej. Lcda. en Educación" className={CONTROL} {...register("tituloDocente")} />
+              </Campo>
             )}
 
-            <Btn disabled={guardando}>
+            <Btn disabled={guardando || !isValid}>
               {guardando ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <UserPlus size={14} aria-hidden="true" />}
               Crear cuenta
             </Btn>
@@ -196,7 +189,7 @@ export function PersonalView() {
   );
 }
 
-const ASIGNACION_VACIA = { idDocente: "" as number | "", idsMaterias: [] as number[], idParalelo: "" as number | "", idPeriodo: "" as number | "" };
+const ASIGNACION_VACIA = { idDocente: "", idsMaterias: [] as string[], idParalelo: "", idPeriodo: "" };
 
 const etiquetaPeriodo = (periodo: AsignacionCatalogos["periodos"][number]) =>
   periodo.nombre.includes(periodo.anioLectivo) ? periodo.nombre : `${periodo.nombre} · ${periodo.anioLectivo}`;
@@ -208,7 +201,9 @@ function AsignacionesPanel({ catalogRevision }: { catalogRevision: number }) {
   const toast = useToast();
   const [catalogos, setCatalogos] = useState<AsignacionCatalogos | null>(null);
   const [lista, setLista] = useState<AsignacionOpcion[]>([]);
-  const [form, setForm] = useState(ASIGNACION_VACIA);
+  const asignacionForm = useFormulario(esquemaAsignacion, ASIGNACION_VACIA, { mode: "all" });
+  const { register, setValue, getValues } = asignacionForm;
+  const valores = useWatch({ control: asignacionForm.control }) as typeof ASIGNACION_VACIA;
   const [editing, setEditing] = useState<AsignacionOpcion | null>(null);
   const [query, setQuery] = useState("");
   const [filtroDocente, setFiltroDocente] = useState("");
@@ -230,14 +225,14 @@ function AsignacionesPanel({ catalogRevision }: { catalogRevision: number }) {
       const c = catalogosResult.value;
       setCatalogos(c);
       const activo = c.periodos.find(p => p.activo) ?? c.periodos[0];
-      setForm(prev => {
-        const periodoActual = c.periodos.find(p => p.idPeriodo === prev.idPeriodo);
-        const idPeriodo = periodoActual?.idPeriodo ?? activo?.idPeriodo ?? "";
-        const anioLectivo = c.periodos.find(p => p.idPeriodo === idPeriodo)?.anioLectivo;
-        const conservaParalelo = prev.idParalelo !== "" && c.paralelos.some(p =>
-          p.idParalelo === prev.idParalelo && (!anioLectivo || p.anioLectivo === anioLectivo));
-        return { ...prev, idPeriodo, idParalelo: conservaParalelo ? prev.idParalelo : "" };
-      });
+      const prev = getValues();
+      const periodoActual = c.periodos.find(p => String(p.idPeriodo) === prev.idPeriodo);
+      const idPeriodo = periodoActual?.idPeriodo ?? activo?.idPeriodo;
+      const anioLectivo = c.periodos.find(p => p.idPeriodo === idPeriodo)?.anioLectivo;
+      const conservaParalelo = prev.idParalelo !== "" && c.paralelos.some(p =>
+        String(p.idParalelo) === prev.idParalelo && (!anioLectivo || p.anioLectivo === anioLectivo));
+      setValue("idPeriodo", idPeriodo ? String(idPeriodo) : "", { shouldValidate: true });
+      setValue("idParalelo", conservaParalelo ? prev.idParalelo : "", { shouldValidate: true });
     } else {
       setCatalogos(null);
       errores.push(`Catálogos: ${mensajeError(catalogosResult.reason, "no se pudieron cargar docentes, materias, cursos y períodos")}`);
@@ -250,10 +245,10 @@ function AsignacionesPanel({ catalogRevision }: { catalogRevision: number }) {
     }
     setError(errores.length > 0 ? errores.join(" · ") : null);
     setLoading(false);
-  }, []);
+  }, [getValues, setValue]);
   useEffect(() => { void cargar(); }, [cargar, catalogRevision]);
 
-  const periodo = catalogos?.periodos.find(p => p.idPeriodo === form.idPeriodo);
+  const periodo = catalogos?.periodos.find(p => String(p.idPeriodo) === valores.idPeriodo);
   const paralelos = catalogos?.paralelos.filter(p => !periodo || p.anioLectivo === periodo.anioLectivo) ?? [];
   const catalogosVacios = catalogos ? [
     catalogos.docentes.length === 0 ? "docentes activos" : null,
@@ -261,15 +256,9 @@ function AsignacionesPanel({ catalogRevision }: { catalogRevision: number }) {
     catalogos.paralelos.length === 0 ? "cursos y paralelos" : null,
     catalogos.materias.length === 0 ? "materias" : null,
   ].filter((item): item is string => item !== null) : [];
-  const formularioCompleto = catalogos !== null
-    && form.idDocente !== ""
-    && catalogos.docentes.some(d => d.idDocente === form.idDocente)
-    && form.idPeriodo !== ""
-    && catalogos.periodos.some(p => p.idPeriodo === form.idPeriodo)
-    && form.idParalelo !== ""
-    && paralelos.some(p => p.idParalelo === form.idParalelo)
-    && form.idsMaterias.length > 0
-    && form.idsMaterias.every(id => catalogos.materias.some(m => m.idMateria === id));
+  const formularioCompleto = catalogos !== null && asignacionForm.formState.isValid
+    && catalogos.docentes.some(d => String(d.idDocente) === valores.idDocente)
+    && paralelos.some(p => String(p.idParalelo) === valores.idParalelo);
   const filtered = useMemo(() => lista.filter(a => {
     const text = `${a.docente} ${a.materia} ${a.paralelo} ${a.periodo}`.toLowerCase();
     return text.includes(query.trim().toLowerCase())
@@ -316,40 +305,35 @@ function AsignacionesPanel({ catalogRevision }: { catalogRevision: number }) {
 
   const reset = () => {
     const activo = catalogos?.periodos.find(p => p.activo) ?? catalogos?.periodos[0];
-    setEditing(null); setForm({ ...ASIGNACION_VACIA, idPeriodo: activo?.idPeriodo ?? "" });
+    setEditing(null);
+    asignacionForm.reset({ ...ASIGNACION_VACIA, idPeriodo: activo ? String(activo.idPeriodo) : "" });
   };
-  const toggleMateria = (id: number) => setForm(p => ({ ...p, idsMaterias: p.idsMaterias.includes(id) ? p.idsMaterias.filter(x => x !== id) : [...p.idsMaterias, id] }));
-  const guardar = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!formularioCompleto) {
-      setError("Seleccione un docente, un período, un curso y al menos una materia válida.");
-      return;
-    }
+  const guardar = asignacionForm.handleSubmit(async datos => {
     setSaving(true); setError(null);
     try {
+      const comun = {
+        idDocente: Number(datos.idDocente), idParalelo: Number(datos.idParalelo), idPeriodo: Number(datos.idPeriodo),
+      };
       if (editing) {
-        await asignacionesApi.editar(editing.idAsignacion, {
-          idDocente: Number(form.idDocente), idMateria: form.idsMaterias[0],
-          idParalelo: Number(form.idParalelo), idPeriodo: Number(form.idPeriodo),
-        });
+        await asignacionesApi.editar(editing.idAsignacion, { ...comun, idMateria: Number(datos.idsMaterias[0]) });
         toast.success("Asignación actualizada");
       } else {
-        await asignacionesApi.crear({
-          idDocente: Number(form.idDocente), idsMaterias: form.idsMaterias,
-          idParalelo: Number(form.idParalelo), idPeriodo: Number(form.idPeriodo),
-        });
-        toast.success(`${form.idsMaterias.length} asignación(es) creada(s)`);
+        await asignacionesApi.crear({ ...comun, idsMaterias: datos.idsMaterias.map(Number) });
+        toast.success(`${datos.idsMaterias.length} asignación(es) creada(s)`);
       }
       reset(); setLista(await asignacionesApi.mias());
     } catch (e) {
-      const detalle = mensajeError(e, "No se pudo guardar la asignación.");
+      const detalle = aplicarErroresApi(asignacionForm, e, {}, "No se pudo guardar la asignación.");
       setError(detalle);
       toast.error(detalle);
     }
     finally { setSaving(false); }
-  };
+  });
   const editar = (a: AsignacionOpcion) => {
-    setEditing(a); setForm({ idDocente: a.idDocente, idsMaterias: [a.idMateria], idParalelo: a.idParalelo, idPeriodo: a.idPeriodo });
+    setEditing(a);
+    asignacionForm.reset({ idDocente: String(a.idDocente), idsMaterias: [String(a.idMateria)],
+      idParalelo: String(a.idParalelo), idPeriodo: String(a.idPeriodo) });
+    void asignacionForm.trigger();
     document.getElementById("asignacion-form")?.scrollIntoView({ behavior: "smooth", block: "center" });
   };
   const eliminar = async (a: AsignacionOpcion) => {
@@ -368,46 +352,43 @@ function AsignacionesPanel({ catalogRevision }: { catalogRevision: number }) {
       </div>
     )}
     {loading ? <div className="p-8 text-center text-sm text-gray-500"><Loader2 size={16} className="mr-2 inline animate-spin" />Cargando estructura académica…</div> : catalogos && <div className="grid gap-0 xl:grid-cols-[0.8fr,1.2fr]">
-      <form id="asignacion-form" onSubmit={guardar} className="space-y-4 border-b border-gray-100 p-5 xl:border-b-0 xl:border-r">
+      <form noValidate id="asignacion-form" onSubmit={guardar} className="space-y-4 border-b border-gray-100 p-5 xl:border-b-0 xl:border-r">
         <div className="flex items-center justify-between"><p className="text-xs font-semibold uppercase tracking-wider text-gray-500">{editing ? "Editar asignación" : "Nueva asignación"}</p>{editing && <button type="button" onClick={reset} className="flex items-center gap-1 text-xs text-gray-500 hover:text-gray-800"><X size={13} />Cancelar edición</button>}</div>
-        <div>
-          <label htmlFor="asg-docente" className="mb-1 block text-xs font-semibold text-gray-600">Docente</label>
-          <select id="asg-docente" required value={form.idDocente} disabled={catalogos.docentes.length === 0}
-            onChange={e => setForm({ ...form, idDocente: e.target.value ? Number(e.target.value) : "" })}
-            className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm disabled:bg-gray-100 disabled:text-gray-500">
+        <Campo label="Docente" error={asignacionForm.formState.errors.idDocente?.message}>
+          <select className={CONTROL} disabled={catalogos.docentes.length === 0} {...register("idDocente")}>
             <option value="">{catalogos.docentes.length === 0 ? "No hay docentes activos" : "Seleccione…"}</option>
             {catalogos.docentes.map(d => <option key={d.idDocente} value={d.idDocente}>{d.nombre} · {d.email}</option>)}
           </select>
-        </div>
+        </Campo>
         <div className="grid gap-3 sm:grid-cols-2">
-          <div>
-            <label htmlFor="asg-periodo" className="mb-1 block text-xs font-semibold text-gray-600">Período</label>
-            <select id="asg-periodo" required value={form.idPeriodo} disabled={catalogos.periodos.length === 0}
-              onChange={e => setForm({ ...form, idPeriodo: e.target.value ? Number(e.target.value) : "", idParalelo: "" })}
-              className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm disabled:bg-gray-100 disabled:text-gray-500">
+          <Campo label="Período" error={asignacionForm.formState.errors.idPeriodo?.message}>
+            <select className={CONTROL} disabled={catalogos.periodos.length === 0}
+              {...register("idPeriodo", { onChange: () => setValue("idParalelo", "", { shouldValidate: true }) })}>
               <option value="">{catalogos.periodos.length === 0 ? "No hay períodos configurados" : "Seleccione…"}</option>
               {catalogos.periodos.map(p => <option key={p.idPeriodo} value={p.idPeriodo}>{etiquetaPeriodo(p)}{p.activo ? " · Activo" : ""}</option>)}
             </select>
-          </div>
-          <div>
-            <label htmlFor="asg-paralelo" className="mb-1 block text-xs font-semibold text-gray-600">Curso y paralelo</label>
-            <select id="asg-paralelo" required value={form.idParalelo} disabled={form.idPeriodo === "" || paralelos.length === 0}
-              onChange={e => setForm({ ...form, idParalelo: e.target.value ? Number(e.target.value) : "" })}
-              className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm disabled:bg-gray-100 disabled:text-gray-500">
-              <option value="">{form.idPeriodo === "" ? "Seleccione primero un período" : paralelos.length === 0 ? "No hay paralelos para este período" : "Seleccione…"}</option>
+          </Campo>
+          <Campo label="Curso y paralelo" error={asignacionForm.formState.errors.idParalelo?.message}>
+            <select className={CONTROL} disabled={!valores.idPeriodo || paralelos.length === 0} {...register("idParalelo")}>
+              <option value="">{!valores.idPeriodo ? "Seleccione primero un período" : paralelos.length === 0 ? "No hay paralelos para este período" : "Seleccione…"}</option>
               {paralelos.map(p => <option key={p.idParalelo} value={p.idParalelo}>{etiquetaParalelo(p)}</option>)}
             </select>
-          </div>
+          </Campo>
         </div>
         <fieldset>
           <legend className="mb-2 text-xs font-semibold text-gray-600">Materia{editing ? "" : "s (puede seleccionar varias)"}</legend>
           <div className="max-h-48 space-y-1 overflow-y-auto rounded-lg border border-gray-200 p-2">
             {catalogos.materias.length === 0
               ? <p className="px-2 py-3 text-sm text-gray-500">No hay materias configuradas.</p>
-              : catalogos.materias.map(m => <label key={m.idMateria} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-[#EAF2FB]"><input type={editing ? "radio" : "checkbox"} name={editing ? "materia" : undefined} checked={form.idsMaterias.includes(m.idMateria)} onChange={() => editing ? setForm({ ...form, idsMaterias: [m.idMateria] }) : toggleMateria(m.idMateria)} /> <span>{m.nombre}</span><span className="ml-auto text-[10px] text-gray-400">{m.codigo}</span></label>)}
+              : catalogos.materias.map(m => <label key={m.idMateria} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-[#EAF2FB]"><input type={editing ? "radio" : "checkbox"} value={String(m.idMateria)} checked={(valores.idsMaterias ?? []).includes(String(m.idMateria))} onChange={() => {
+                const id = String(m.idMateria);
+                const actuales = getValues("idsMaterias");
+                setValue("idsMaterias", editing ? [id] : actuales.includes(id) ? actuales.filter(x => x !== id) : [...actuales, id], { shouldValidate: true, shouldDirty: true });
+              }} /> <span>{m.nombre}</span><span className="ml-auto text-[10px] text-gray-400">{m.codigo}</span></label>)}
           </div>
+          <MensajeError>{asignacionForm.formState.errors.idsMaterias?.message}</MensajeError>
         </fieldset>
-        <Btn disabled={saving || !formularioCompleto}>{saving ? <Loader2 size={14} className="animate-spin" /> : editing ? <Pencil size={14} /> : <CheckCircle2 size={14} />}{editing ? "Guardar cambios" : `Crear ${form.idsMaterias.length || ""} asignación(es)`}</Btn>
+        <Btn disabled={saving || !formularioCompleto}>{saving ? <Loader2 size={14} className="animate-spin" /> : editing ? <Pencil size={14} /> : <CheckCircle2 size={14} />}{editing ? "Guardar cambios" : `Crear ${valores.idsMaterias?.length || ""} asignación(es)`}</Btn>
       </form>
 
       <div className="min-w-0 p-5">

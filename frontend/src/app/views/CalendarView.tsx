@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useWatch } from "react-hook-form";
+import { z } from "zod";
 import {
   AlertCircle, BookOpen, CalendarDays, Check, ChevronLeft, ChevronRight, Clock,
   Copy, ExternalLink, FileText, Flag, GraduationCap, Loader2, MapPin, Pencil,
@@ -16,6 +18,9 @@ import { EmptyState } from "../components/EmptyState";
 import { Modal } from "../components/Modal";
 import { TopBar } from "../components/TopBar";
 import { useToast } from "../components/Toast";
+import { Campo, CONTROL, MensajeError } from "../../forms/Campo";
+import { opcional, texto, url } from "../../forms/reglas";
+import { aplicarErroresApi, useFormulario } from "../../forms/useFormulario";
 
 type Vista = "month" | "week" | "day";
 type Draft = {
@@ -23,6 +28,21 @@ type Draft = {
   categoria: CategoriaEventoCalendario; color: string; estado: EstadoEventoCalendario;
   publicarEn: string; adjuntoNombre: string; adjuntoUrl: string;
 };
+
+// Mismas reglas que GuardarEventoRequest y CalendarioService.
+const esquemaEvento = z.object({
+  titulo: texto(1, 150), descripcion: opcional(2000), lugar: opcional(180),
+  inicio: z.string().min(1, "Campo obligatorio"), fin: z.string().min(1, "Campo obligatorio"),
+  categoria: z.custom<CategoriaEventoCalendario>(), estado: z.custom<EstadoEventoCalendario>(),
+  color: z.string().regex(/^#[0-9A-Fa-f]{6}$/, "Color no válido"),
+  publicarEn: z.string(), adjuntoNombre: opcional(255), adjuntoUrl: z.union([z.literal(""), url]),
+}).superRefine((v, ctx) => {
+  const error = (path: keyof Draft, message: string) => ctx.addIssue({ code: "custom", path: [path], message });
+  if (v.inicio && v.fin && v.fin < v.inicio) error("fin", "El fin no puede ser anterior al inicio");
+  if (v.estado === "PROGRAMADO" && !v.publicarEn) error("publicarEn", "Indique cuándo se publicará");
+  if (v.adjuntoUrl && !v.adjuntoNombre.trim()) error("adjuntoNombre", "Escriba el nombre del enlace");
+  if (v.adjuntoNombre.trim() && !v.adjuntoUrl) error("adjuntoUrl", "Escriba la URL del enlace");
+}, { when: () => true });
 
 const DIAS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
 const ESTADOS: { value: EstadoEventoCalendario; label: string }[] = [
@@ -108,7 +128,7 @@ export function CalendarView({ rol, embed = false, onOpenRelated }: {
   const [detail, setDetail] = useState<CalendarioItemResponse | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
-  const [draft, setDraft] = useState<Draft>(() => defaultDraft(selected));
+  const [inicial, setInicial] = useState<Draft>(() => defaultDraft(selected));
   const [files, setFiles] = useState<File[]>([]);
   const [saving, setSaving] = useState(false);
   const canManage = esRolAdministrativo(rol);
@@ -152,13 +172,13 @@ export function CalendarView({ rol, embed = false, onOpenRelated }: {
     setAnchor(d); setSelected(dateKey(d));
   };
   const goDate = (key: string) => { const d = parseKey(key); setAnchor(d); setSelected(key); };
-  const openNew = () => { setEditingId(null); setDraft(defaultDraft(selected)); setFiles([]); setFormOpen(true); };
+  const openNew = () => { setEditingId(null); setInicial(defaultDraft(selected)); setFiles([]); setFormOpen(true); };
   const openEdit = (item: CalendarioItemResponse) => {
     if (item.idEvento == null) return;
-    setEditingId(item.idEvento); setDraft(fromItem(item)); setFiles([]); setDetail(null); setFormOpen(true);
+    setEditingId(item.idEvento); setInicial(fromItem(item)); setFiles([]); setDetail(null); setFormOpen(true);
   };
-  const save = async (event: React.FormEvent) => {
-    event.preventDefault(); setSaving(true);
+  const save = async (draft: Draft): Promise<unknown> => {
+    setSaving(true);
     let idPersistido = editingId;
     try {
       const req = requestFrom(draft);
@@ -181,6 +201,7 @@ export function CalendarView({ rol, embed = false, onOpenRelated }: {
         ? `El evento quedó guardado, pero faltó cargar un adjunto: ${e instanceof ApiError ? e.message : "error de almacenamiento"}`
         : e instanceof ApiError ? e.message : "No se pudo guardar el evento.");
       await cargar(false);
+      return e;
     }
     finally { setSaving(false); }
   };
@@ -317,18 +338,46 @@ export function CalendarView({ rol, embed = false, onOpenRelated }: {
     </Modal>}
 
     {formOpen && <Modal title={editingId == null ? "Nuevo evento institucional" : "Editar evento institucional"} onClose={() => !saving && setFormOpen(false)} size="lg">
-      <form onSubmit={save} className="space-y-4">
-        <div><label htmlFor="cal-title" className="mb-1 block text-xs font-semibold text-gray-600">Título</label><input id="cal-title" required maxLength={150} value={draft.titulo} onChange={e => setDraft({ ...draft, titulo: e.target.value })} className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-[#2E75B6] focus:outline-none" /></div>
-        <div><label htmlFor="cal-desc" className="mb-1 block text-xs font-semibold text-gray-600">Descripción</label><textarea id="cal-desc" maxLength={2000} rows={3} value={draft.descripcion} onChange={e => setDraft({ ...draft, descripcion: e.target.value })} className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-[#2E75B6] focus:outline-none" /></div>
-        <div className="grid gap-4 sm:grid-cols-2"><div><label htmlFor="cal-start" className="mb-1 block text-xs font-semibold text-gray-600">Inicio</label><input id="cal-start" type="datetime-local" required value={draft.inicio} onChange={e => setDraft({ ...draft, inicio: e.target.value })} className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" /></div><div><label htmlFor="cal-end" className="mb-1 block text-xs font-semibold text-gray-600">Fin</label><input id="cal-end" type="datetime-local" required min={draft.inicio} value={draft.fin} onChange={e => setDraft({ ...draft, fin: e.target.value })} className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" /></div></div>
-        <div className="grid gap-4 sm:grid-cols-2"><div><label htmlFor="cal-category" className="mb-1 block text-xs font-semibold text-gray-600">Categoría</label><select id="cal-category" value={draft.categoria} onChange={e => setDraft({ ...draft, categoria: e.target.value as CategoriaEventoCalendario })} className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm">{CATEGORIAS.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}</select></div><div><label htmlFor="cal-place" className="mb-1 block text-xs font-semibold text-gray-600">Lugar</label><input id="cal-place" maxLength={180} value={draft.lugar} onChange={e => setDraft({ ...draft, lugar: e.target.value })} className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" /></div></div>
-        <div className="grid gap-4 sm:grid-cols-2"><div><label htmlFor="cal-state" className="mb-1 block text-xs font-semibold text-gray-600">Estado</label><select id="cal-state" value={draft.estado} onChange={e => setDraft({ ...draft, estado: e.target.value as EstadoEventoCalendario })} className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm">{ESTADOS.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}</select></div><div><span className="mb-1 block text-xs font-semibold text-gray-600">Color</span><div className="flex h-[38px] items-center gap-2">{COLORES.map(color => <button key={color} type="button" onClick={() => setDraft({ ...draft, color })} aria-label={`Color ${color}`} className={`h-7 w-7 rounded-full ring-offset-2 ${draft.color === color ? "ring-2 ring-gray-500" : ""}`} style={{ backgroundColor: color }} />)}</div></div></div>
-        {draft.estado === "PROGRAMADO" && <div><label htmlFor="cal-publish" className="mb-1 block text-xs font-semibold text-gray-600">Publicar automáticamente el</label><input id="cal-publish" type="datetime-local" required value={draft.publicarEn} onChange={e => setDraft({ ...draft, publicarEn: e.target.value })} className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" /></div>}
-        <div className="rounded-xl border border-gray-200 p-3"><p className="mb-3 text-xs font-semibold text-gray-600">Archivos adjuntos (opcional)</p><label className="block rounded-lg border border-dashed border-gray-300 p-3 text-center text-xs text-gray-600 hover:bg-gray-50"><span>Seleccionar hasta 10 archivos</span><input type="file" multiple className="sr-only" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.zip,.rar,.jpg,.jpeg,.png,.webp,.gif,.mp4,.mp3" onChange={e => { const next = Array.from(e.target.files ?? []); if (next.length > 10) toast.error("Puede seleccionar como máximo 10 archivos"); else setFiles(next); e.currentTarget.value = ""; }} /></label>{files.length > 0 && <ul className="mt-2 space-y-1 text-xs text-gray-600">{files.map((file, index) => <li key={`${file.name}-${index}`} className="flex items-center justify-between gap-2 rounded bg-gray-50 px-2 py-1"><span className="truncate">{file.name}</span><button type="button" onClick={() => setFiles(current => current.filter((_, i) => i !== index))} aria-label={`Quitar ${file.name}`} className="text-[#C62828]"><XCircle size={14} /></button></li>)}</ul>}<p className="mb-2 mt-4 text-[11px] font-medium text-gray-500">También puede enlazar un archivo externo</p><div className="grid gap-3 sm:grid-cols-2"><input aria-label="Nombre del adjunto externo" placeholder="Nombre del enlace" maxLength={255} value={draft.adjuntoNombre} onChange={e => setDraft({ ...draft, adjuntoNombre: e.target.value })} className="rounded-lg border border-gray-300 px-3 py-2 text-sm" /><input aria-label="URL del adjunto externo" type="url" placeholder="https://…" maxLength={500} value={draft.adjuntoUrl} onChange={e => setDraft({ ...draft, adjuntoUrl: e.target.value })} className="rounded-lg border border-gray-300 px-3 py-2 text-sm" /></div></div>
-        <div className="flex justify-end gap-2"><Btn type="button" variant="secondary" onClick={() => setFormOpen(false)} disabled={saving}>Cancelar</Btn><Btn type="submit" disabled={saving}>{saving ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}Guardar</Btn></div>
-      </form>
+      <EventoForm inicial={inicial} files={files} setFiles={setFiles} saving={saving}
+        onCancel={() => setFormOpen(false)} onSave={save} />
     </Modal>}
   </div>;
+}
+
+function EventoForm({ inicial, files, setFiles, saving, onCancel, onSave }: {
+  inicial: Draft; files: File[]; setFiles: React.Dispatch<React.SetStateAction<File[]>>; saving: boolean;
+  onCancel: () => void; onSave: (draft: Draft) => Promise<unknown>;
+}) {
+  const toast = useToast();
+  const form = useFormulario<Draft>(esquemaEvento, inicial);
+  const { register, control, setValue, formState: { errors, isValid } } = form;
+  const [estado, color] = useWatch({ control, name: ["estado", "color"] });
+  const enviar = form.handleSubmit(async valores => {
+    const fallo = await onSave(valores);
+    if (fallo) aplicarErroresApi(form, fallo);
+  });
+  return <form onSubmit={enviar} noValidate className="space-y-4">
+        <Campo label="Título" error={errors.titulo?.message}><input className={CONTROL} maxLength={150} {...register("titulo")} /></Campo>
+        <Campo label="Descripción" error={errors.descripcion?.message}><textarea className={CONTROL} rows={3} maxLength={2000} {...register("descripcion")} /></Campo>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Campo label="Inicio" error={errors.inicio?.message}><input type="datetime-local" className={CONTROL} {...register("inicio", { deps: ["fin"] })} /></Campo>
+          <Campo label="Fin" error={errors.fin?.message}><input type="datetime-local" className={CONTROL} {...register("fin")} /></Campo>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Campo label="Categoría" error={errors.categoria?.message}><select className={CONTROL} {...register("categoria")}>{CATEGORIAS.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}</select></Campo>
+          <Campo label="Lugar" error={errors.lugar?.message}><input className={CONTROL} maxLength={180} {...register("lugar")} /></Campo>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Campo label="Estado" error={errors.estado?.message}><select className={CONTROL} {...register("estado", { deps: ["publicarEn"] })}>{ESTADOS.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}</select></Campo>
+          <div><span className="block text-sm font-medium text-slate-700">Color</span><div className="mt-1 flex h-[38px] items-center gap-2">{COLORES.map(c => <button key={c} type="button" onClick={() => setValue("color", c, { shouldValidate: true })} aria-label={`Color ${c}`} aria-pressed={color === c} className={`h-7 w-7 rounded-full ring-offset-2 ${color === c ? "ring-2 ring-gray-500" : ""}`} style={{ backgroundColor: c }} />)}</div><MensajeError>{errors.color?.message}</MensajeError></div>
+        </div>
+        {estado === "PROGRAMADO" && <Campo label="Publicar automáticamente el" error={errors.publicarEn?.message}><input type="datetime-local" className={CONTROL} {...register("publicarEn")} /></Campo>}
+        <div className="rounded-xl border border-gray-200 p-3"><p className="mb-3 text-xs font-semibold text-gray-600">Archivos adjuntos (opcional)</p><label className="block rounded-lg border border-dashed border-gray-300 p-3 text-center text-xs text-gray-600 hover:bg-gray-50"><span>Seleccionar hasta 10 archivos</span><input type="file" multiple className="sr-only" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.zip,.rar,.jpg,.jpeg,.png,.webp,.gif,.mp4,.mp3" onChange={e => { const next = Array.from(e.target.files ?? []); if (next.length > 10) toast.error("Puede seleccionar como máximo 10 archivos"); else setFiles(next); e.currentTarget.value = ""; }} /></label>{files.length > 0 && <ul className="mt-2 space-y-1 text-xs text-gray-600">{files.map((file, index) => <li key={`${file.name}-${index}`} className="flex items-center justify-between gap-2 rounded bg-gray-50 px-2 py-1"><span className="truncate">{file.name}</span><button type="button" onClick={() => setFiles(current => current.filter((_, i) => i !== index))} aria-label={`Quitar ${file.name}`} className="text-[#C62828]"><XCircle size={14} /></button></li>)}</ul>}<p className="mb-2 mt-4 text-[11px] font-medium text-gray-500">También puede enlazar un archivo externo</p><div className="grid gap-3 sm:grid-cols-2">
+          <Campo label="Nombre del enlace" error={errors.adjuntoNombre?.message}><input className={CONTROL} maxLength={255} {...register("adjuntoNombre", { deps: ["adjuntoUrl"] })} /></Campo>
+          <Campo label="URL del enlace" error={errors.adjuntoUrl?.message}><input type="url" placeholder="https://…" className={CONTROL} {...register("adjuntoUrl", { deps: ["adjuntoNombre"] })} /></Campo>
+        </div></div>
+      <div className="flex justify-end gap-2"><Btn type="button" variant="secondary" onClick={onCancel} disabled={saving}>Cancelar</Btn><Btn type="submit" disabled={saving || !isValid}>{saving ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}Guardar</Btn></div>
+  </form>;
 }
 
 function EventList({ items, onOpen, compact = false }: { items: CalendarioItemResponse[]; onOpen: (item: CalendarioItemResponse) => void; compact?: boolean }) {

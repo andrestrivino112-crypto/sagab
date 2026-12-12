@@ -4,6 +4,8 @@ import {
   CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Folder, GraduationCap, Home, Loader2, LogOut, Search, Send, Smartphone, Upload, Users, X, ClipboardCheck, Video,
 } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { Controller, useWatch } from "react-hook-form";
+import { z } from "zod";
 import { StudentBar, StudentDesktop } from "../components/StudentDesktop";
 import { portalTab, rutaPortal, type ParentTab } from "../portalRoutes";
 import { ApiError } from "../../api/client";
@@ -29,6 +31,8 @@ import { MisMateriasView } from "./MisMateriasView";
 import { CalendarView } from "./CalendarView";
 // Formulario de pago por transferencia en Bootstrap (a pedido explícito), escopado bajo
 // ".matricula-form" — mismo mecanismo que ya usa MatriculaView, ver scripts/scope-bootstrap.mjs.
+import { aNumero, archivo, fecha, numero, seleccion, texto } from "../../forms/reglas";
+import { aplicarErroresApi, useFormulario } from "../../forms/useFormulario";
 import "../../styles/forms-scoped.css";
 
 const StudentEvaluations = lazy(() => import("../../features/evaluations/StudentEvaluations").then(m => ({ default: m.StudentEvaluations })));
@@ -869,47 +873,51 @@ function EntregaCard({ entrega, idEstudiante, onSubido, toast, tema, abierta, on
 // admin haya generado antes la obligación de este estudiante; se genera sola con el valor del rubro.
 const OTRO_MOTIVO_NOMBRE = "Otro (especifique)";
 
+const EXTENSIONES_COMPROBANTE = [".jpg", ".jpeg", ".png", ".webp", ".pdf"];
+const comprobanteValido = archivo({ extensiones: EXTENSIONES_COMPROBANTE, maxMb: 8 });
+
 interface NuevoPagoData {
-  idRubro: number | "";
+  idRubro: string;
   motivoLibre: string;
   montoLibre: string;
   nombreCuenta: string;
   asunto: string;
   numeroTransaccion: string;
   fechaTransferencia: string;
+  comprobante: FileList | null | undefined;
 }
 
-function nuevoPagoErrors(f: NuevoPagoData, esOtro: boolean): Partial<Record<keyof NuevoPagoData, string>> {
-  const e: Partial<Record<keyof NuevoPagoData, string>> = {};
-  if (!f.idRubro) e.idRubro = "Seleccione un motivo de pago";
-  if (esOtro) {
-    if (f.motivoLibre.trim().length < 4) e.motivoLibre = "Describa el motivo (mín. 4 caracteres)";
-    const monto = Number(f.montoLibre);
-    if (!f.montoLibre.trim() || isNaN(monto) || monto <= 0) e.montoLibre = "Ingrese un monto válido mayor a 0";
+// «Otro» pide motivo y monto; el resto de rubros pide asunto.
+const esquemaNuevoPago = (idOtro: string) => z.object({
+  idRubro: seleccion, motivoLibre: z.string(), montoLibre: z.string(), nombreCuenta: texto(4, 60),
+  asunto: z.string(), numeroTransaccion: texto(3, 50), fechaTransferencia: fecha, comprobante: comprobanteValido,
+}).superRefine((v, ctx) => {
+  const validar = (campo: "motivoLibre" | "montoLibre" | "asunto", regla: z.ZodType) => {
+    const r = regla.safeParse(v[campo]);
+    if (!r.success) ctx.addIssue({ code: "custom", path: [campo], message: r.error.issues[0].message });
+  };
+  if (v.idRubro !== "" && v.idRubro === idOtro) {
+    validar("motivoLibre", texto(4, 150));
+    validar("montoLibre", numero(0.01, 999999.99));
+  } else {
+    validar("asunto", texto(4, 150));
   }
-  if (f.nombreCuenta.trim().length < 4) e.nombreCuenta = "Ingrese el nombre de la cuenta de origen";
-  if (!esOtro && f.asunto.trim().length < 4) e.asunto = "Ingrese el asunto (mín. 4 caracteres)";
-  if (f.numeroTransaccion.trim().length < 3) e.numeroTransaccion = "Ingrese el número de transacción";
-  if (!f.fechaTransferencia) e.fechaTransferencia = "Seleccione la fecha de la transferencia";
-  return e;
-}
+}, { when: () => true });
 
-const NUEVO_PAGO_EMPTY: NuevoPagoData = {
+const nuevoPagoVacio = (): NuevoPagoData => ({
   idRubro: "", motivoLibre: "", montoLibre: "", nombreCuenta: "", asunto: "",
-  numeroTransaccion: "", fechaTransferencia: new Date().toISOString().slice(0, 10),
-};
+  numeroTransaccion: "", fechaTransferencia: new Date().toISOString().slice(0, 10), comprobante: null,
+});
 
 function NuevoPagoForm({ idEstudiante, onPagado, toast }: {
   idEstudiante: number; onPagado: () => void; toast: ReturnType<typeof useToast>;
 }) {
   const [mostrarForm, setMostrarForm] = useState(false);
   const [rubros, setRubros] = useState<RubroResponse[]>([]);
-  const [form, setForm] = useState<NuevoPagoData>(NUEVO_PAGO_EMPTY);
-  const [touched, setTouched] = useState<Partial<Record<keyof NuevoPagoData, boolean>>>({});
-  const [attempted, setAttempted] = useState(false);
-  const [comprobante, setComprobante] = useState<File | null>(null);
-  const [comprobanteTocado, setComprobanteTocado] = useState(false);
-  const [enviando, setEnviando] = useState(false);
+  const idOtro = String(rubros.find(r => r.nombre === OTRO_MOTIVO_NOMBRE)?.idRubro ?? "");
+  const form = useFormulario<NuevoPagoData>(esquemaNuevoPago(idOtro), nuevoPagoVacio());
+  const { register, control, formState: { errors, isValid, isSubmitting: enviando, dirtyFields } } = form;
+  const [idRubro, archivos] = useWatch({ control, name: ["idRubro", "comprobante"] });
 
   useEffect(() => {
     if (mostrarForm && rubros.length === 0) {
@@ -918,57 +926,37 @@ function NuevoPagoForm({ idEstudiante, onPagado, toast }: {
   }, [mostrarForm]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const idBase = "pago-nuevo";
-  const rubroSeleccionado = rubros.find(r => r.idRubro === form.idRubro);
+  const rubroSeleccionado = rubros.find(r => String(r.idRubro) === idRubro);
   const esOtro = rubroSeleccionado?.nombre === OTRO_MOTIVO_NOMBRE;
+  const comprobante = archivos?.[0];
 
-  const set = <K extends keyof NuevoPagoData>(key: K, value: NuevoPagoData[K]) => {
-    setForm(p => ({ ...p, [key]: value }));
-    setTouched(p => ({ ...p, [key]: true }));
-  };
+  const cls = (key: keyof NuevoPagoData, base: string) =>
+    errors[key] ? `${base} is-invalid` : dirtyFields[key] ? `${base} is-valid` : base;
+  const err = (key: keyof NuevoPagoData) => errors[key] && (
+    <div id={`${idBase}-${key}-error`} role="alert" className="invalid-feedback d-block">{errors[key]?.message}</div>
+  );
 
-  const errors = nuevoPagoErrors(form, esOtro);
-  const err = (key: keyof NuevoPagoData) => (touched[key] || attempted) ? errors[key] : undefined;
-  const cls = (key: keyof NuevoPagoData, base: string) => {
-    if (!touched[key] && !attempted) return base;
-    if (errors[key]) return `${base} is-invalid`;
-    const v = form[key];
-    return String(v).trim().length > 0 ? `${base} is-valid` : base;
-  };
-  const comprobanteInvalido = (comprobanteTocado || attempted) && !comprobante;
-  const allOk = Object.keys(errors).length === 0 && comprobante != null;
+  const limpiar = () => form.reset(nuevoPagoVacio());
 
-  const limpiar = () => {
-    setForm(NUEVO_PAGO_EMPTY);
-    setTouched({});
-    setAttempted(false);
-    setComprobante(null);
-    setComprobanteTocado(false);
-  };
-
-  const enviar = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAttempted(true);
-    setComprobanteTocado(true);
-    if (!allOk) return;
-    setEnviando(true);
+  const enviar = form.handleSubmit(async valores => {
     try {
       await finanzasApi.subirComprobante({
-        idRubro: Number(form.idRubro), idEstudiante, banco: form.nombreCuenta.trim(),
-        asunto: (esOtro ? form.motivoLibre : form.asunto).trim(),
-        numeroReferencia: form.numeroTransaccion.trim(), fechaPago: form.fechaTransferencia,
-        valorPagado: esOtro ? Number(form.montoLibre) : undefined,
-        comprobante: comprobante!,
+        idRubro: Number(valores.idRubro), idEstudiante, banco: valores.nombreCuenta.trim(),
+        asunto: (esOtro ? valores.motivoLibre : valores.asunto).trim(),
+        numeroReferencia: valores.numeroTransaccion.trim(), fechaPago: valores.fechaTransferencia,
+        valorPagado: esOtro ? aNumero(valores.montoLibre) : undefined,
+        comprobante: valores.comprobante![0],
       });
       toast.success("Comprobante enviado. Un administrador lo revisará pronto.");
       setMostrarForm(false);
       limpiar();
       onPagado();
-    } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "No se pudo enviar el comprobante.");
-    } finally {
-      setEnviando(false);
+    } catch (error) {
+      toast.error(aplicarErroresApi(form, error, {
+        banco: "nombreCuenta", numeroReferencia: "numeroTransaccion", fechaPago: "fechaTransferencia", valorPagado: "montoLibre",
+      }, "No se pudo enviar el comprobante."));
     }
-  };
+  });
 
   return (
     <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-4">
@@ -990,8 +978,7 @@ function NuevoPagoForm({ idEstudiante, onPagado, toast }: {
 
               <div>
                 <label htmlFor={`${idBase}-motivo`} className="form-label">Motivo de pago</label>
-                <select id={`${idBase}-motivo`} className={cls("idRubro", "form-select")} disabled={enviando}
-                  value={form.idRubro} onChange={e => set("idRubro", e.target.value ? Number(e.target.value) : "")}>
+                <select id={`${idBase}-motivo`} className={cls("idRubro", "form-select")} disabled={enviando} {...register("idRubro")}>
                   <option value="">Seleccione…</option>
                   {rubros.map(r => (
                     <option key={r.idRubro} value={r.idRubro}>
@@ -999,11 +986,9 @@ function NuevoPagoForm({ idEstudiante, onPagado, toast }: {
                     </option>
                   ))}
                 </select>
-                {err("idRubro") ? (
-                  <div className="invalid-feedback d-block">{err("idRubro")}</div>
-                ) : rubroSeleccionado && !esOtro ? (
+                {err("idRubro") || (rubroSeleccionado && !esOtro && (
                   <div className="form-text">Monto a pagar: <strong>${rubroSeleccionado.valor.toFixed(2)}</strong></div>
-                ) : null}
+                ))}
               </div>
 
               {esOtro && (
@@ -1011,8 +996,8 @@ function NuevoPagoForm({ idEstudiante, onPagado, toast }: {
                   <label htmlFor={`${idBase}-motivo-libre`} className="form-label">Especifique el motivo</label>
                   <input id={`${idBase}-motivo-libre`} type="text" className={cls("motivoLibre", "form-control")}
                     maxLength={150} placeholder="Ej. Cuota de excursión, carnet, multa por daño de material…"
-                    value={form.motivoLibre} onChange={e => set("motivoLibre", e.target.value)} disabled={enviando} />
-                  {err("motivoLibre") && <div className="invalid-feedback d-block">{err("motivoLibre")}</div>}
+                    disabled={enviando} {...register("motivoLibre")} />
+                  {err("motivoLibre")}
                 </div>
               )}
 
@@ -1022,57 +1007,51 @@ function NuevoPagoForm({ idEstudiante, onPagado, toast }: {
                   <div className="input-group">
                     <span className="input-group-text">$</span>
                     <input id={`${idBase}-monto-libre`} type="number" min="0.01" step="0.01"
-                      className={cls("montoLibre", "form-control")}
-                      value={form.montoLibre} onChange={e => set("montoLibre", e.target.value)} disabled={enviando} />
+                      className={cls("montoLibre", "form-control")} disabled={enviando} {...register("montoLibre")} />
                   </div>
-                  {err("montoLibre") && <div className="invalid-feedback d-block">{err("montoLibre")}</div>}
+                  {err("montoLibre")}
                 </div>
               )}
 
               <div>
                 <label htmlFor={`${idBase}-cuenta`} className="form-label">Nombre de la cuenta</label>
                 <input id={`${idBase}-cuenta`} type="text" className={cls("nombreCuenta", "form-control")} maxLength={60}
-                  placeholder="Ej. Banco Pichincha — Juan Pérez"
-                  value={form.nombreCuenta} onChange={e => set("nombreCuenta", e.target.value)} disabled={enviando} />
-                {err("nombreCuenta") && <div className="invalid-feedback d-block">{err("nombreCuenta")}</div>}
+                  placeholder="Ej. Nombre del banco y titular" disabled={enviando} {...register("nombreCuenta")} />
+                {err("nombreCuenta")}
               </div>
 
               {!esOtro && (
                 <div>
                   <label htmlFor={`${idBase}-asunto`} className="form-label">Asunto</label>
                   <input id={`${idBase}-asunto`} type="text" className={cls("asunto", "form-control")} maxLength={150}
-                    placeholder="Ej. Pago de pensión"
-                    value={form.asunto} onChange={e => set("asunto", e.target.value)} disabled={enviando} />
-                  {err("asunto") && <div className="invalid-feedback d-block">{err("asunto")}</div>}
+                    placeholder="Ej. Pago de pensión" disabled={enviando} {...register("asunto")} />
+                  {err("asunto")}
                 </div>
               )}
 
               <div>
                 <label htmlFor={`${idBase}-numero`} className="form-label">Número de transacción</label>
                 <input id={`${idBase}-numero`} type="text" className={cls("numeroTransaccion", "form-control")} maxLength={50}
-                  value={form.numeroTransaccion} onChange={e => set("numeroTransaccion", e.target.value)} disabled={enviando} />
-                {err("numeroTransaccion") && <div className="invalid-feedback d-block">{err("numeroTransaccion")}</div>}
+                  disabled={enviando} {...register("numeroTransaccion")} />
+                {err("numeroTransaccion")}
               </div>
 
               <div>
                 <label htmlFor={`${idBase}-fecha`} className="form-label">Fecha de la transferencia</label>
-                <DateField id={`${idBase}-fecha`} className={cls("fechaTransferencia", "form-control")}
-                  value={form.fechaTransferencia} onChange={v => set("fechaTransferencia", v)}
-                  maxDate={new Date()} disabled={enviando} />
-                {err("fechaTransferencia") && <div className="invalid-feedback d-block">{err("fechaTransferencia")}</div>}
+                <Controller control={control} name="fechaTransferencia" render={({ field }) => (
+                  <DateField id={`${idBase}-fecha`} className={cls("fechaTransferencia", "form-control")}
+                    value={field.value} onChange={field.onChange} maxDate={new Date()} disabled={enviando} />
+                )} />
+                {err("fechaTransferencia")}
               </div>
 
               <div>
                 <label htmlFor={`${idBase}-archivo`} className="form-label">Subir comprobante de transferencia</label>
-                <input id={`${idBase}-archivo`} type="file"
-                  className={`form-control ${comprobanteInvalido ? "is-invalid" : comprobante ? "is-valid" : ""}`}
-                  accept=".jpg,.jpeg,.png,.webp,.pdf" disabled={enviando}
-                  onChange={e => { setComprobante(e.target.files?.[0] ?? null); setComprobanteTocado(true); }} />
-                {comprobanteInvalido ? (
-                  <div className="invalid-feedback d-block">Adjunte la imagen o PDF del comprobante</div>
-                ) : comprobante ? (
+                <input id={`${idBase}-archivo`} type="file" className={cls("comprobante", "form-control")}
+                  accept={EXTENSIONES_COMPROBANTE.join(",")} disabled={enviando} {...register("comprobante")} />
+                {err("comprobante") || (comprobante && (
                   <div className="form-text">{comprobante.name} · {(comprobante.size / 1024).toFixed(0)} KB</div>
-                ) : null}
+                ))}
               </div>
 
               <div className="d-flex gap-2 pt-1">
@@ -1080,8 +1059,8 @@ function NuevoPagoForm({ idEstudiante, onPagado, toast }: {
                   onClick={() => { setMostrarForm(false); limpiar(); }}>
                   Cancelar
                 </button>
-                <button type="submit" className={`btn ${attempted && !allOk ? "btn-danger" : "btn-primary"} flex-fill`} disabled={enviando}>
-                  {enviando ? "Enviando…" : attempted && !allOk ? "Corrija los campos marcados" : "Subir"}
+                <button type="submit" className="btn btn-primary flex-fill" disabled={enviando || !isValid}>
+                  {enviando ? "Enviando…" : "Subir"}
                 </button>
               </div>
             </div>
@@ -1093,51 +1072,54 @@ function NuevoPagoForm({ idEstudiante, onPagado, toast }: {
 }
 
 // ── Tarjeta de obligación de pago (con subida de comprobante por transferencia) ─
+interface AbonoData {
+  monto: string; nombreCuenta: string; asunto: string; numeroTransaccion: string;
+  fechaTransferencia: string; comprobante: FileList | null | undefined;
+}
+const esquemaAbono = (saldo: number) => z.object({
+  monto: numero(0.01, saldo), nombreCuenta: texto(4, 60), asunto: texto(4, 150),
+  numeroTransaccion: texto(3, 50), fechaTransferencia: fecha, comprobante: comprobanteValido,
+});
+const abonoVacio = (saldo: number, hoy: string): AbonoData => ({
+  monto: String(saldo), nombreCuenta: "", asunto: "", numeroTransaccion: "", fechaTransferencia: hoy, comprobante: null,
+});
+
 // El estudiante y su representante comparten el mismo acceso — ambos pueden pagar.
 function ObligacionCard({ obligacion: o, onPagado, toast }: {
   obligacion: ObligacionResponse; onPagado: () => void; toast: ReturnType<typeof useToast>;
 }) {
   const hoy = new Date().toISOString().slice(0, 10);
   const [mostrarForm, setMostrarForm] = useState(false);
-  const [nombreCuenta, setNombreCuenta] = useState("");
-  const [asunto, setAsunto] = useState("");
-  const [numeroTransaccion, setNumeroTransaccion] = useState("");
-  const [fechaTransferencia, setFechaTransferencia] = useState(hoy);
-  const [comprobante, setComprobante] = useState<File | null>(null);
-  const [enviando, setEnviando] = useState(false);
-
   const cfg = PAYMENT_CFG[ESTADO_TO_STATUS[o.estado]];
   const Icon = cfg.icon;
   const obligacionPendiente = o.estado === "PENDIENTE" || o.estado === "VENCIDO";
   const yaEnRevision = o.totalEnRevision > 0;
-  const [monto, setMonto] = useState(String(o.saldoPendiente));
+  const form = useFormulario<AbonoData>(esquemaAbono(o.saldoPendiente), abonoVacio(o.saldoPendiente, hoy));
+  const { register, control, formState: { errors, isValid, isSubmitting: enviando } } = form;
+  const comprobante = useWatch({ control, name: "comprobante" })?.[0];
   const idBase = `pago-${o.idObligacion}`;
 
-  const enviar = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!comprobante || !nombreCuenta.trim() || !asunto.trim() || !numeroTransaccion.trim() || !fechaTransferencia) return;
-    const valorAbono = Number(monto);
-    if (!Number.isFinite(valorAbono) || valorAbono <= 0 || valorAbono > o.saldoPendiente || !/^\d+(\.\d{1,2})?$/.test(monto)) {
-      toast.error("Ingrese un abono positivo con hasta dos decimales, dentro del saldo pendiente.");
-      return;
-    }
-    setEnviando(true);
+  const enviar = form.handleSubmit(async valores => {
     try {
       await finanzasApi.subirComprobante({
-        idObligacion: o.idObligacion, valorPagado: valorAbono, banco: nombreCuenta.trim(),
-        asunto: asunto.trim(), numeroReferencia: numeroTransaccion.trim(),
-        fechaPago: fechaTransferencia, comprobante,
+        idObligacion: o.idObligacion, valorPagado: aNumero(valores.monto), banco: valores.nombreCuenta.trim(),
+        asunto: valores.asunto.trim(), numeroReferencia: valores.numeroTransaccion.trim(),
+        fechaPago: valores.fechaTransferencia, comprobante: valores.comprobante![0],
       });
       toast.success("Comprobante enviado. Un administrador lo revisará pronto.");
       setMostrarForm(false);
-      setNombreCuenta(""); setAsunto(""); setNumeroTransaccion(""); setFechaTransferencia(hoy); setComprobante(null);
+      form.reset(abonoVacio(o.saldoPendiente, hoy));
       onPagado();
-    } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "No se pudo enviar el comprobante.");
-    } finally {
-      setEnviando(false);
+    } catch (error) {
+      toast.error(aplicarErroresApi(form, error, {
+        banco: "nombreCuenta", numeroReferencia: "numeroTransaccion", fechaPago: "fechaTransferencia", valorPagado: "monto",
+      }, "No se pudo enviar el comprobante."));
     }
-  };
+  });
+  const cls = (key: keyof AbonoData) => errors[key] ? "form-control is-invalid" : "form-control";
+  const err = (key: keyof AbonoData) => errors[key] && (
+    <div role="alert" className="invalid-feedback d-block">{errors[key]?.message}</div>
+  );
 
   return (
     <div className={`bg-white rounded-2xl border p-4 shadow-sm ${o.estado === "VENCIDO" ? "border-red-200" : "border-gray-200"}`}>
@@ -1168,45 +1150,50 @@ function ObligacionCard({ obligacion: o, onPagado, toast }: {
             // Formulario en Bootstrap 5 (a pedido explícito) — escopado bajo ".matricula-form"
             // (ver src/styles/forms-scoped.css) para que los estilos no afecten al resto de la app.
             <div className="matricula-form">
-              <form onSubmit={enviar} className="card border-0">
+              <form onSubmit={enviar} className="card border-0" noValidate>
                 <div className="card-body p-0 pt-2">
                   <div className="mb-3">
                     <label htmlFor={`${idBase}-monto`} className="form-label">Valor del abono</label>
-                    <input id={`${idBase}-monto`} type="number" className="form-control" required min="0.01" max={o.saldoPendiente} step="0.01" value={monto} onChange={e => setMonto(e.target.value)} disabled={enviando} />
+                    <input id={`${idBase}-monto`} type="number" className={cls("monto")} min="0.01" max={o.saldoPendiente} step="0.01" disabled={enviando} {...register("monto")} />
+                    {err("monto")}
                     <p className="form-text">Puede realizar abonos parciales. El saldo se actualiza al confirmar el pago.</p>
                   </div>
                   <div className="mb-3">
                     <label htmlFor={`${idBase}-cuenta`} className="form-label">Nombre de la cuenta</label>
-                    <input id={`${idBase}-cuenta`} type="text" className="form-control" required maxLength={60}
-                      placeholder="Ej. Banco Pichincha — Juan Pérez"
-                      value={nombreCuenta} onChange={e => setNombreCuenta(e.target.value)} disabled={enviando} />
+                    <input id={`${idBase}-cuenta`} type="text" className={cls("nombreCuenta")} maxLength={60}
+                      placeholder="Ej. Nombre del banco y titular" disabled={enviando} {...register("nombreCuenta")} />
+                    {err("nombreCuenta")}
                   </div>
 
                   <div className="row">
                     <div className="col-md-6 mb-3">
                       <label htmlFor={`${idBase}-asunto`} className="form-label">Asunto</label>
-                      <input id={`${idBase}-asunto`} type="text" className="form-control" required maxLength={150}
-                        placeholder="Ej. Pago de pensión"
-                        value={asunto} onChange={e => setAsunto(e.target.value)} disabled={enviando} />
+                      <input id={`${idBase}-asunto`} type="text" className={cls("asunto")} maxLength={150}
+                        placeholder="Ej. Pago de pensión" disabled={enviando} {...register("asunto")} />
+                      {err("asunto")}
                     </div>
                     <div className="col-md-6 mb-3">
                       <label htmlFor={`${idBase}-numero`} className="form-label">Número de transacción</label>
-                      <input id={`${idBase}-numero`} type="text" className="form-control" required maxLength={50}
-                        value={numeroTransaccion} onChange={e => setNumeroTransaccion(e.target.value)} disabled={enviando} />
+                      <input id={`${idBase}-numero`} type="text" className={cls("numeroTransaccion")} maxLength={50}
+                        disabled={enviando} {...register("numeroTransaccion")} />
+                      {err("numeroTransaccion")}
                     </div>
                   </div>
 
                   <div className="mb-3">
                     <label htmlFor={`${idBase}-fecha`} className="form-label">Fecha de la transferencia</label>
-                    <DateField id={`${idBase}-fecha`} className="form-control" value={fechaTransferencia}
-                      onChange={setFechaTransferencia} maxDate={new Date()} disabled={enviando} />
+                    <Controller control={control} name="fechaTransferencia" render={({ field }) => (
+                      <DateField id={`${idBase}-fecha`} className={cls("fechaTransferencia")} value={field.value}
+                        onChange={field.onChange} maxDate={new Date()} disabled={enviando} />
+                    )} />
+                    {err("fechaTransferencia")}
                   </div>
 
                   <div className="mb-3">
                     <label htmlFor={`${idBase}-archivo`} className="form-label">Subir comprobante de transferencia</label>
-                    <input id={`${idBase}-archivo`} type="file" className="form-control"
-                      accept=".jpg,.jpeg,.png,.webp,.pdf" required disabled={enviando}
-                      onChange={e => setComprobante(e.target.files?.[0] ?? null)} />
+                    <input id={`${idBase}-archivo`} type="file" className={cls("comprobante")}
+                      accept={EXTENSIONES_COMPROBANTE.join(",")} disabled={enviando} {...register("comprobante")} />
+                    {err("comprobante")}
                     {comprobante && (
                       <div className="form-text">{comprobante.name} · {(comprobante.size / 1024).toFixed(0)} KB</div>
                     )}
@@ -1217,7 +1204,7 @@ function ObligacionCard({ obligacion: o, onPagado, toast }: {
                       onClick={() => setMostrarForm(false)}>
                       Cancelar
                     </button>
-                    <button type="submit" className="btn btn-primary flex-fill" disabled={enviando || !comprobante}>
+                    <button type="submit" className="btn btn-primary flex-fill" disabled={enviando || !isValid}>
                       {enviando ? "Enviando…" : "Subir"}
                     </button>
                   </div>

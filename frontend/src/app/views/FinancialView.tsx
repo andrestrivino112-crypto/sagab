@@ -15,6 +15,10 @@ import { useDebouncedSearch } from "../hooks/useDebouncedSearch";
 import { PAYMENT_CFG, ESTADO_TO_STATUS } from "../paymentConfig";
 import { ReceiptAnalysisPanel } from "../../features/payments/ReceiptAnalysisPanel";
 import { PaymentAutomationPanel } from "../../features/payments/PaymentAutomationPanel";
+import { z } from "zod";
+import { Campo, CONTROL } from "../../forms/Campo";
+import { aNumero, numero, seleccion } from "../../forms/reglas";
+import { aplicarErroresApi, useFormulario } from "../../forms/useFormulario";
 
 export function FinancialView() {
   const toast = useToast();
@@ -32,11 +36,8 @@ export function FinancialView() {
 
   const [rubros, setRubros] = useState<RubroResponse[]>([]);
   const [mostrarNuevaObligacion, setMostrarNuevaObligacion] = useState(false);
-  const [idRubroNueva, setIdRubroNueva] = useState<number | "">("");
-  const [creandoObligacion, setCreandoObligacion] = useState(false);
 
   const [confirmandoPago, setConfirmandoPago] = useState<ObligacionResponse | null>(null);
-  const [montoAbono, setMontoAbono] = useState("");
   const [claveOperacion, setClaveOperacion] = useState("");
 
   useEffect(() => { finanzasApi.rubros().then(setRubros).catch(() => setErrorApi("No se pudieron cargar los rubros.")); }, []);
@@ -82,37 +83,23 @@ export function FinancialView() {
     cargarObligaciones(e.id);
   };
 
-  const crearObligacion = async () => {
-    if (!estudiante || idRubroNueva === "") return;
-    setCreandoObligacion(true);
-    try {
-      await finanzasApi.crearObligacion(estudiante.id, idRubroNueva);
-      toast.success("Obligación creada correctamente");
-      setMostrarNuevaObligacion(false);
-      setIdRubroNueva("");
-      cargarObligaciones(estudiante.id);
-    } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "No se pudo crear la obligación.");
-    } finally {
-      setCreandoObligacion(false);
-    }
+  const crearObligacion = async (idRubro: number) => {
+    if (!estudiante) return;
+    await finanzasApi.crearObligacion(estudiante.id, idRubro);
+    toast.success("Obligación creada correctamente");
+    setMostrarNuevaObligacion(false);
+    cargarObligaciones(estudiante.id);
   };
 
-  const registrarPago = async () => {
+  const registrarPago = async (monto: number) => {
     if (!confirmandoPago) return;
     const o = confirmandoPago;
-    const monto = Number(montoAbono);
-    if (!Number.isFinite(monto) || monto <= 0 || monto > o.saldoPendiente || !/^\d+(\.\d{1,2})?$/.test(montoAbono)) {
-      toast.error("Ingrese un abono válido dentro del saldo pendiente."); return;
-    }
     setPagando(o.idObligacion);
     try {
       await finanzasApi.registrarPago(o.idObligacion, monto, "EFECTIVO", claveOperacion);
       toast.success("Pago registrado correctamente");
       setConfirmandoPago(null);
       if (estudiante) cargarObligaciones(estudiante.id);
-    } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "No se pudo registrar el pago.");
     } finally {
       setPagando(null);
     }
@@ -285,7 +272,7 @@ export function FinancialView() {
                     </td>
                     <td className="px-5 py-3.5 whitespace-nowrap">
                       {(o.estado === "PENDIENTE" || o.estado === "VENCIDO") && (
-                        <Btn variant="secondary" size="sm" disabled={pagando === o.idObligacion} onClick={() => { setConfirmandoPago(o); setMontoAbono(String(o.saldoPendiente)); setClaveOperacion(crypto.randomUUID()); }}>
+                        <Btn variant="secondary" size="sm" disabled={pagando === o.idObligacion} onClick={() => { setConfirmandoPago(o); setClaveOperacion(crypto.randomUUID()); }}>
                           {pagando === o.idObligacion ? <><Loader2 size={12} className="animate-spin" aria-hidden="true" />Registrando…</> : "Registrar pago"}
                         </Btn>
                       )}
@@ -305,31 +292,7 @@ export function FinancialView() {
 
       {mostrarNuevaObligacion && estudiante && (
         <Modal title={`Nueva obligación — ${estudiante.nombreCompleto}`} onClose={() => setMostrarNuevaObligacion(false)} size="sm">
-          <div className="space-y-3">
-            <div>
-              <label htmlFor="nueva-obligacion-rubro" className="block text-[10px] font-semibold text-gray-600 uppercase tracking-widest mb-1">
-                Motivo de pago
-              </label>
-              <select id="nueva-obligacion-rubro" value={idRubroNueva}
-                onChange={e => setIdRubroNueva(e.target.value ? Number(e.target.value) : "")}
-                className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6] bg-white">
-                <option value="">Seleccione un motivo…</option>
-                {rubros.map(r => (
-                  <option key={r.idRubro} value={r.idRubro}>{r.nombre} · ${r.valor.toFixed(2)}</option>
-                ))}
-              </select>
-            </div>
-            <p className="text-xs text-gray-500">
-              Se creará la obligación del mes en curso para este rubro. Si ya existe una, se reutiliza (no se duplica).
-            </p>
-            <div className="flex items-center justify-end gap-2 pt-1">
-              <Btn type="button" variant="secondary" onClick={() => setMostrarNuevaObligacion(false)}>Cancelar</Btn>
-              <Btn type="button" onClick={crearObligacion} disabled={creandoObligacion || idRubroNueva === ""}>
-                {creandoObligacion ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Plus size={14} aria-hidden="true" />}
-                Crear obligación
-              </Btn>
-            </div>
-          </div>
+          <NuevaObligacion rubros={rubros} onCancel={() => setMostrarNuevaObligacion(false)} onCrear={crearObligacion} />
         </Modal>
       )}
 
@@ -340,17 +303,58 @@ export function FinancialView() {
               ¿Registrar un abono de <strong>{confirmandoPago.rubro}</strong>? Saldo: <strong>${confirmandoPago.saldoPendiente.toFixed(2)}</strong>
               {estudiante ? <> para <strong>{estudiante.nombreCompleto}</strong></> : null}?
             </p>
-            <label className="block text-sm font-medium">Importe recibido en efectivo<input type="number" min="0.01" max={confirmandoPago.saldoPendiente} step="0.01" value={montoAbono} onChange={e => setMontoAbono(e.target.value)} className="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2" /></label>
-            <div className="flex items-center justify-end gap-2">
-              <Btn type="button" variant="secondary" onClick={() => setConfirmandoPago(null)}>Cancelar</Btn>
-              <Btn type="button" onClick={registrarPago} disabled={pagando === confirmandoPago.idObligacion}>
-                {pagando === confirmandoPago.idObligacion ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Check size={14} aria-hidden="true" />}
-                Registrar pago
-              </Btn>
-            </div>
+            <AbonoEfectivo saldo={confirmandoPago.saldoPendiente} onCancel={() => setConfirmandoPago(null)} onRegistrar={registrarPago} />
           </div>
         </Modal>
       )}
     </div>
   );
+}
+
+function NuevaObligacion({ rubros, onCancel, onCrear }: { rubros: RubroResponse[]; onCancel: () => void; onCrear: (idRubro: number) => Promise<void> }) {
+  const toast = useToast();
+  const form = useFormulario<{ idRubro: string }>(z.object({ idRubro: seleccion }), { idRubro: "" });
+  const { register, formState: { errors, isValid, isSubmitting } } = form;
+  const enviar = form.handleSubmit(async v => {
+    try { await onCrear(Number(v.idRubro)); }
+    catch (e) { toast.error(aplicarErroresApi(form, e, {}, "No se pudo crear la obligación.")); }
+  });
+  return <form onSubmit={enviar} noValidate className="space-y-3">
+    <Campo label="Motivo de pago" error={errors.idRubro?.message}>
+      <select className={CONTROL} {...register("idRubro")}>
+        <option value="">Seleccione un motivo…</option>
+        {rubros.map(r => <option key={r.idRubro} value={r.idRubro}>{r.nombre} · ${r.valor.toFixed(2)}</option>)}
+      </select>
+    </Campo>
+    <p className="text-xs text-gray-500">Se creará la obligación del mes en curso para este rubro. Si ya existe una, se reutiliza (no se duplica).</p>
+    <div className="flex items-center justify-end gap-2 pt-1">
+      <Btn type="button" variant="secondary" onClick={onCancel}>Cancelar</Btn>
+      <Btn type="submit" disabled={isSubmitting || !isValid}>
+        {isSubmitting ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Plus size={14} aria-hidden="true" />}
+        Crear obligación
+      </Btn>
+    </div>
+  </form>;
+}
+
+function AbonoEfectivo({ saldo, onCancel, onRegistrar }: { saldo: number; onCancel: () => void; onRegistrar: (monto: number) => Promise<void> }) {
+  const toast = useToast();
+  const form = useFormulario<{ monto: string }>(z.object({ monto: numero(0.01, saldo) }), { monto: String(saldo) });
+  const { register, formState: { errors, isValid, isSubmitting } } = form;
+  const enviar = form.handleSubmit(async v => {
+    try { await onRegistrar(aNumero(v.monto)); }
+    catch (e) { toast.error(aplicarErroresApi(form, e, { valorPagado: "monto" }, "No se pudo registrar el pago.")); }
+  });
+  return <form onSubmit={enviar} noValidate className="space-y-4">
+    <Campo label="Importe recibido en efectivo" error={errors.monto?.message}>
+      <input type="number" min="0.01" max={saldo} step="0.01" className={CONTROL} {...register("monto")} />
+    </Campo>
+    <div className="flex items-center justify-end gap-2">
+      <Btn type="button" variant="secondary" onClick={onCancel}>Cancelar</Btn>
+      <Btn type="submit" disabled={isSubmitting || !isValid}>
+        {isSubmitting ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Check size={14} aria-hidden="true" />}
+        Registrar pago
+      </Btn>
+    </div>
+  </form>;
 }

@@ -1,4 +1,6 @@
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
+import { z } from "zod";
+import { useFormulario } from "../../forms/useFormulario";
 import {
   ArrowRight,
   Eye,
@@ -13,6 +15,11 @@ import { ApiError } from "../../api/client";
 import { AeroBrand } from "../components/AeroBrand";
 import { BRANDING } from "../branding";
 
+const esquema = z.object({
+  usuario: z.string().refine(v => v.trim().length > 0, "Escribe tu usuario.").max(40, "Máximo 40 caracteres."),
+  password: z.string().min(1, "Escribe tu contraseña.").max(72, "Máximo 72 caracteres."),
+});
+
 export function LoginScreen({
   onLogin,
   onRecuperar,
@@ -20,29 +27,18 @@ export function LoginScreen({
   onLogin: (s: Sesion) => void;
   onRecuperar: () => void;
 }) {
-  const [usuario, setUsuario] = useState("");
-  const [pass, setPass] = useState("");
+  const { register, handleSubmit, formState: { errors, isValid } } =
+    useFormulario(esquema, { usuario: "", password: "" });
   const [visible, setVisible] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [validar, setValidar] = useState(false);
   const [error, setError] = useState("");
-  const faltaUsuario = validar && !usuario.trim();
-  const faltaClave = validar && !pass;
 
-  async function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
+  const submit = handleSubmit(async ({ usuario, password }) => {
     if (loading) return;
-    setValidar(true);
     setError("");
-    if (!usuario.trim() || !pass) {
-      document
-        .getElementById(!usuario.trim() ? "login-usuario" : "login-pass")
-        ?.focus();
-      return;
-    }
     setLoading(true);
     try {
-      onLogin(await apiLogin(usuario.trim(), pass));
+      onLogin(await apiLogin(usuario.trim(), password));
     } catch (err) {
       setError(
         err instanceof ApiError
@@ -52,7 +48,7 @@ export function LoginScreen({
     } finally {
       setLoading(false);
     }
-  }
+  });
 
   return (
     <main className="campus-login">
@@ -92,23 +88,18 @@ export function LoginScreen({
               <UserRound size={17} aria-hidden="true" />
               <input
                 id="login-usuario"
-                value={usuario}
-                required
                 autoComplete="username"
                 autoCapitalize="none"
                 spellCheck={false}
-                aria-invalid={faltaUsuario}
-                aria-describedby={faltaUsuario ? "usuario-error" : undefined}
-                onChange={(e) => {
-                  setUsuario(e.target.value);
-                  setError("");
-                }}
+                aria-invalid={errors.usuario ? true : undefined}
+                aria-describedby={errors.usuario ? "usuario-error" : undefined}
                 placeholder="Tu usuario"
+                {...register("usuario", { onChange: () => setError("") })}
               />
             </div>
-            {faltaUsuario && (
+            {errors.usuario && (
               <p id="usuario-error" className="login-error" role="alert">
-                Escribe tu usuario.
+                {errors.usuario.message}
               </p>
             )}
             <label htmlFor="login-pass">Contraseña</label>
@@ -117,22 +108,13 @@ export function LoginScreen({
               <input
                 id="login-pass"
                 type={visible ? "text" : "password"}
-                required
-                value={pass}
-                aria-invalid={faltaClave}
+                aria-invalid={errors.password ? true : undefined}
                 aria-describedby={
-                  faltaClave
-                    ? "clave-error"
-                    : error
-                      ? "acceso-error"
-                      : undefined
+                  errors.password ? "clave-error" : error ? "acceso-error" : undefined
                 }
-                onChange={(e) => {
-                  setPass(e.target.value);
-                  setError("");
-                }}
                 autoComplete="current-password"
                 placeholder="Tu contraseña"
+                {...register("password", { onChange: () => setError("") })}
               />
               <button
                 type="button"
@@ -145,9 +127,9 @@ export function LoginScreen({
                 {visible ? <EyeOff size={17} /> : <Eye size={17} />}
               </button>
             </div>
-            {faltaClave && (
+            {errors.password && (
               <p id="clave-error" className="login-error" role="alert">
-                Escribe tu contraseña.
+                {errors.password.message}
               </p>
             )}
             {error && (
@@ -155,7 +137,7 @@ export function LoginScreen({
                 {error}
               </p>
             )}
-            <button className="aero-action login-submit" disabled={loading}>
+            <button className="aero-action login-submit" disabled={loading || !isValid}>
               {loading ? (
                 <>
                   <Loader2 size={16} className="animate-spin" />

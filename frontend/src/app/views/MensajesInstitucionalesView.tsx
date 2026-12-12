@@ -1,3 +1,8 @@
+import { z } from "zod";
+import { useWatch } from "react-hook-form";
+import { Campo, CONTROL } from "../../forms/Campo";
+import * as reglas from "../../forms/reglas";
+import { aplicarErroresApi, useFormulario } from "../../forms/useFormulario";
 import { useEffect, useMemo, useState } from "react";
 import { AlertCircle, CheckCircle2, Loader2, Mail, RefreshCw, Send, Users } from "lucide-react";
 import { ApiError } from "../../api/client";
@@ -11,14 +16,20 @@ import { useToast } from "../components/Toast";
 
 type Modo = "masivo" | "privado";
 
+const esquema = (privado: boolean) => z.object({
+  idDocente: privado ? reglas.seleccion : z.string(),
+  asunto: reglas.texto(3, 150),
+  cuerpo: reglas.texto(5, 10000),
+});
+
 export function MensajesInstitucionalesView() {
   const toast = useToast();
   const [modo, setModo] = useState<Modo>("masivo");
   const [docentes, setDocentes] = useState<PersonalResumen[]>([]);
   const [historial, setHistorial] = useState<MensajeEnviadoResponse[]>([]);
-  const [idDocente, setIdDocente] = useState<number | "">("");
-  const [asunto, setAsunto] = useState("");
-  const [cuerpo, setCuerpo] = useState("");
+  const form = useFormulario(esquema(modo === "privado"), { idDocente: "", asunto: "", cuerpo: "" });
+  const { register, formState: { errors, isValid } } = form;
+  const [idDocente, cuerpo] = useWatch({ control: form.control, name: ["idDocente", "cuerpo"] });
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -35,22 +46,20 @@ export function MensajesInstitucionalesView() {
   };
   useEffect(cargar, []);
 
-  const docenteSeleccionado = useMemo(() => docentes.find(d => d.idUsuario === idDocente), [docentes, idDocente]);
-  const enviar = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (modo === "privado" && idDocente === "") return;
+  const docenteSeleccionado = useMemo(() => docentes.find(d => String(d.idUsuario) === idDocente), [docentes, idDocente]);
+  const enviar = form.handleSubmit(async datos => {
     setSending(true);
     try {
       await mensajesApi.enviarInstitucional({
-        idDocenteUsuario: modo === "privado" ? Number(idDocente) : undefined,
-        asunto: asunto.trim(), cuerpo: cuerpo.trim(),
+        idDocenteUsuario: modo === "privado" ? Number(datos.idDocente) : undefined,
+        asunto: datos.asunto.trim(), cuerpo: datos.cuerpo.trim(),
       });
       toast.success(modo === "masivo" ? `Mensaje entregado a ${docentes.length} docente(s)` : `Mensaje enviado a ${docenteSeleccionado?.nombreCompleto}`);
-      setAsunto(""); setCuerpo(""); setIdDocente("");
+      form.reset();
       setHistorial(await mensajesApi.enviados());
-    } catch (e) { toast.error(e instanceof ApiError ? e.message : "No se pudo enviar el mensaje."); }
+    } catch (e) { toast.error(aplicarErroresApi(form, e, { idDocenteUsuario: "idDocente" }, "No se pudo enviar el mensaje.")); }
     finally { setSending(false); }
-  };
+  });
 
   return <div className="min-h-screen bg-[#F5F7FA]">
     <TopBar title="Mensajes institucionales" subtitle="Comunicación exclusiva de Administración con el cuerpo docente" />
@@ -66,11 +75,17 @@ export function MensajesInstitucionalesView() {
             : <>Seleccione un docente. Ningún otro usuario podrá ver este mensaje.</>}
         </div>
 
-        <form onSubmit={enviar} className="mt-5 space-y-4">
-          {modo === "privado" && <div><label htmlFor="msg-docente" className="mb-1 block text-xs font-semibold text-gray-600">Docente</label><select id="msg-docente" required value={idDocente} onChange={e => setIdDocente(e.target.value ? Number(e.target.value) : "")} className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm"><option value="">Seleccione…</option>{docentes.map(d => <option key={d.idUsuario} value={d.idUsuario}>{d.nombreCompleto} · {d.email}</option>)}</select></div>}
-          <div><label htmlFor="msg-inst-asunto" className="mb-1 block text-xs font-semibold text-gray-600">Asunto</label><input id="msg-inst-asunto" required maxLength={150} value={asunto} onChange={e => setAsunto(e.target.value)} className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-[#2E75B6] focus:outline-none" /></div>
-          <div><label htmlFor="msg-inst-cuerpo" className="mb-1 block text-xs font-semibold text-gray-600">Mensaje</label><textarea id="msg-inst-cuerpo" required maxLength={10000} rows={7} value={cuerpo} onChange={e => setCuerpo(e.target.value)} className="w-full resize-y rounded-lg border border-gray-300 px-3 py-2 text-sm leading-relaxed focus:border-[#2E75B6] focus:outline-none" /><p className="mt-1 text-right text-[11px] text-gray-400">{cuerpo.length}/10000</p></div>
-          <Btn disabled={sending || docentes.length === 0 || (modo === "privado" && idDocente === "")} className="w-full">{sending ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />}Enviar mensaje</Btn>
+        <form noValidate onSubmit={enviar} className="mt-5 space-y-4">
+          {modo === "privado" && <Campo label="Docente" error={errors.idDocente?.message}>
+            <select className={CONTROL} {...register("idDocente")}><option value="">Seleccione…</option>{docentes.map(d => <option key={d.idUsuario} value={d.idUsuario}>{d.nombreCompleto} · {d.email}</option>)}</select>
+          </Campo>}
+          <Campo label="Asunto" error={errors.asunto?.message}>
+            <input maxLength={150} className={CONTROL} {...register("asunto")} />
+          </Campo>
+          <Campo label="Mensaje" error={errors.cuerpo?.message} hint={`${cuerpo.length}/10000`}>
+            <textarea maxLength={10000} rows={7} className={`${CONTROL} resize-y leading-relaxed`} {...register("cuerpo")} />
+          </Campo>
+          <Btn disabled={sending || docentes.length === 0 || !isValid || (modo === "privado" && !idDocente)} className="w-full">{sending ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />}Enviar mensaje</Btn>
         </form>
       </section>
 

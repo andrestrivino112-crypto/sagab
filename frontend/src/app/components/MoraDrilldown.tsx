@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { z } from "zod";
 import {
   AlertCircle, ArrowUpDown, Bell, FileDown, Loader2, MessageSquare, Search, Send,
 } from "lucide-react";
@@ -12,6 +13,9 @@ import { Btn } from "./Btn";
 import { Modal } from "./Modal";
 import { useToast } from "./Toast";
 import { initials } from "../helpers";
+import { Campo, CONTROL } from "../../forms/Campo";
+import { texto } from "../../forms/reglas";
+import { aplicarErroresApi, useFormulario } from "../../forms/useFormulario";
 
 type Columna = "nombre" | "valor" | "vencimiento";
 
@@ -26,7 +30,6 @@ function diasVencido(fecha: string): number {
 }
 
 export function MoraDrilldown({ onClose }: { onClose: () => void }) {
-  const toast = useToast();
   const [filas, setFilas] = useState<EstudianteMoraResponse[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorApi, setErrorApi] = useState<string | null>(null);
@@ -35,9 +38,6 @@ export function MoraDrilldown({ onClose }: { onClose: () => void }) {
   const [ordenAsc, setOrdenAsc] = useState(true);
 
   const [comunicacionDe, setComunicacionDe] = useState<{ fila: EstudianteMoraResponse; canal: CanalComunicacionMora } | null>(null);
-  const [asunto, setAsunto] = useState("");
-  const [mensajeTexto, setMensajeTexto] = useState("");
-  const [enviando, setEnviando] = useState(false);
 
   useEffect(() => {
     finanzasApi.mora()
@@ -67,30 +67,7 @@ export function MoraDrilldown({ onClose }: { onClose: () => void }) {
     else { setOrdenPor(col); setOrdenAsc(true); }
   };
 
-  const abrirComunicacion = (fila: EstudianteMoraResponse, canal: CanalComunicacionMora) => {
-    setComunicacionDe({ fila, canal });
-    setAsunto("Pago pendiente");
-    setMensajeTexto(
-      canal === "RECORDATORIO"
-        ? `Le recordamos que ${fila.nombreCompleto} tiene un saldo pendiente de $${fila.valorPendiente.toFixed(2)}, vencido desde el ${fila.fechaVencimientoMasAntigua}. Agradecemos regularizar su pago a la brevedad.`
-        : "");
-  };
-
-  const enviarComunicacion = async () => {
-    if (!comunicacionDe || !mensajeTexto.trim()) return;
-    setEnviando(true);
-    try {
-      await finanzasApi.enviarComunicacion(comunicacionDe.fila.idEstudiante, {
-        canal: comunicacionDe.canal, asunto, mensaje: mensajeTexto.trim(),
-      });
-      toast.success(`${CANAL_LABEL[comunicacionDe.canal]} enviado correctamente`);
-      setComunicacionDe(null);
-    } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "No se pudo enviar la comunicación.");
-    } finally {
-      setEnviando(false);
-    }
-  };
+  const abrirComunicacion = (fila: EstudianteMoraResponse, canal: CanalComunicacionMora) => setComunicacionDe({ fila, canal });
 
   // jspdf/jspdf-autotable se cargan solo al exportar (no en cada visita al Dashboard).
   const exportarPdf = async () => {
@@ -223,29 +200,40 @@ export function MoraDrilldown({ onClose }: { onClose: () => void }) {
 
       {comunicacionDe && (
         <Modal title={`${CANAL_LABEL[comunicacionDe.canal]} — ${comunicacionDe.fila.nombreCompleto}`} onClose={() => setComunicacionDe(null)} size="md">
-          <div className="space-y-3">
-            {comunicacionDe.canal === "MENSAJE_INTERNO" && (
-              <div>
-                <label htmlFor="mora-com-asunto" className="block text-[10px] font-semibold text-gray-600 uppercase tracking-widest mb-1">Asunto</label>
-                <input id="mora-com-asunto" value={asunto} onChange={e => setAsunto(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6]" />
-              </div>
-            )}
-            <div>
-              <label htmlFor="mora-com-mensaje" className="block text-[10px] font-semibold text-gray-600 uppercase tracking-widest mb-1">Mensaje</label>
-              <textarea id="mora-com-mensaje" value={mensajeTexto} onChange={e => setMensajeTexto(e.target.value)} rows={4} maxLength={500}
-                className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm outline-none focus:ring-2 focus:ring-[#2E75B6]/30 focus:border-[#2E75B6] resize-none" />
-            </div>
-            <div className="flex items-center justify-end gap-2 pt-1">
-              <Btn type="button" variant="secondary" onClick={() => setComunicacionDe(null)}>Cancelar</Btn>
-              <Btn type="button" onClick={enviarComunicacion} disabled={enviando || !mensajeTexto.trim()}>
-                {enviando ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Send size={14} aria-hidden="true" />}
-                Enviar
-              </Btn>
-            </div>
-          </div>
+          <Comunicacion {...comunicacionDe} onClose={() => setComunicacionDe(null)} />
         </Modal>
       )}
     </Modal>
   );
+}
+
+function Comunicacion({ fila, canal, onClose }: { fila: EstudianteMoraResponse; canal: CanalComunicacionMora; onClose: () => void }) {
+  const toast = useToast();
+  const form = useFormulario<{ asunto: string; mensaje: string }>(z.object({ asunto: texto(3, 150), mensaje: texto(5, 500) }), {
+    asunto: "Pago pendiente",
+    mensaje: canal === "RECORDATORIO"
+      ? `Le recordamos que ${fila.nombreCompleto} tiene un saldo pendiente de $${fila.valorPendiente.toFixed(2)}, vencido desde el ${fila.fechaVencimientoMasAntigua}. Agradecemos regularizar su pago a la brevedad.`
+      : "",
+  });
+  const { register, formState: { errors, isValid, isSubmitting } } = form;
+  // Un recordatorio prellenado ya es válido sin que el usuario escriba.
+  useEffect(() => { void form.trigger(canal === "RECORDATORIO" ? ["asunto", "mensaje"] : ["asunto"]); }, [canal, form]);
+  const enviar = form.handleSubmit(async datos => {
+    try {
+      await finanzasApi.enviarComunicacion(fila.idEstudiante, { canal, asunto: datos.asunto.trim(), mensaje: datos.mensaje.trim() });
+      toast.success(`${CANAL_LABEL[canal]} enviado correctamente`);
+      onClose();
+    } catch (e) { toast.error(aplicarErroresApi(form, e, {}, "No se pudo enviar la comunicación.")); }
+  });
+  return <form onSubmit={enviar} noValidate className="space-y-3">
+    {canal === "MENSAJE_INTERNO" && <Campo label="Asunto" error={errors.asunto?.message}><input maxLength={150} className={CONTROL} {...register("asunto")} /></Campo>}
+    <Campo label="Mensaje" error={errors.mensaje?.message}><textarea rows={4} maxLength={500} className={`${CONTROL} resize-none`} {...register("mensaje")} /></Campo>
+    <div className="flex items-center justify-end gap-2 pt-1">
+      <Btn type="button" variant="secondary" onClick={onClose}>Cancelar</Btn>
+      <Btn type="submit" disabled={isSubmitting || !isValid}>
+        {isSubmitting ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Send size={14} aria-hidden="true" />}
+        Enviar
+      </Btn>
+    </div>
+  </form>;
 }

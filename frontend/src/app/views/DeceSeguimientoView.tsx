@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import type { UseFormReturn } from "react-hook-form";
+import { z } from "zod";
 import {
   AlertCircle, BookOpen, Clock3, Edit2, Eye, History, Loader2, Mail, MessageSquare,
   Plus, Search, Send, Trash2, UserRoundSearch, Users,
@@ -16,6 +18,9 @@ import { EmptyState } from "../components/EmptyState";
 import { Modal } from "../components/Modal";
 import { TopBar } from "../components/TopBar";
 import { useToast } from "../components/Toast";
+import { Campo, CONTROL } from "../../forms/Campo";
+import { fecha, opcional, texto } from "../../forms/reglas";
+import { aplicarErroresApi, useFormulario } from "../../forms/useFormulario";
 
 const ESTADOS: EstadoSeguimientoDece[] = ["ACTIVO", "EN_OBSERVACION", "INTERVENCION", "RESUELTO", "ARCHIVADO"];
 const ESTADO: Record<EstadoSeguimientoDece, { label: string; badge: BadgeVariant }> = {
@@ -123,34 +128,77 @@ export function DeceSeguimientoView() {
   );
 }
 
+// Mismas reglas que SeguimientoDeceRequests.
+const esquemaSeguimiento = z.object({
+  fechaInicio: fecha.refine(v => v <= hoy(), "La fecha no puede ser futura"),
+  estado: z.custom<EstadoSeguimientoDece>(),
+  observacion: opcional(2000),
+});
+type SeguimientoData = z.input<typeof esquemaSeguimiento>;
+const esquemaMensaje = z.object({ asunto: texto(3, 150), cuerpo: texto(5, 10000) });
+
+function CamposSeguimiento({ form }: { form: UseFormReturn<SeguimientoData> }) {
+  const { register, formState: { errors } } = form;
+  return <>
+    <div className="grid gap-3 sm:grid-cols-2">
+      <Campo label="Fecha de inicio" error={errors.fechaInicio?.message}><input type="date" max={hoy()} className={CONTROL} {...register("fechaInicio")} /></Campo>
+      <Campo label="Estado" error={errors.estado?.message}><select className={CONTROL} {...register("estado")}>{ESTADOS.filter(e => e !== "ARCHIVADO").map(e => <option key={e} value={e}>{ESTADO[e].label}</option>)}</select></Campo>
+    </div>
+    <Campo label="Observación" error={errors.observacion?.message}><textarea rows={4} maxLength={2000} className={CONTROL} {...register("observacion")} /></Campo>
+  </>;
+}
+
 function NuevoSeguimientoModal({ estudiante, onClose, onCreado, toast }: { estudiante: EstudianteBusquedaDece; onClose: () => void; onCreado: () => void; toast: ReturnType<typeof useToast> }) {
-  const [fechaInicio, setFechaInicio] = useState(hoy());
-  const [estado, setEstado] = useState<EstadoSeguimientoDece>("ACTIVO");
-  const [observacion, setObservacion] = useState("");
-  const [guardando, setGuardando] = useState(false);
-  const guardar = async () => { setGuardando(true); try { await seguimientoApi.crear({ idEstudiante: estudiante.idEstudiante, fechaInicio, estado, observacion: observacion.trim() || undefined }); toast.success("Estudiante agregado al seguimiento"); onCreado(); } catch (e) { toast.error(e instanceof ApiError ? e.message : "No se pudo crear el seguimiento."); } finally { setGuardando(false); } };
-  return <Modal title="Nuevo seguimiento DECE" onClose={onClose}><div className="space-y-3"><div className="rounded-lg bg-[#F5F7FA] p-3"><p className="font-semibold">{estudiante.estudiante}</p><p className="text-xs text-gray-500">{estudiante.paralelo ?? "Sin paralelo"} · {estudiante.email ?? "Sin cuenta"}</p></div><div><label className="mb-1 block text-xs font-semibold text-gray-600">Fecha de inicio</label><input type="date" max={hoy()} value={fechaInicio} onChange={e => setFechaInicio(e.target.value)} className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" /></div><div><label className="mb-1 block text-xs font-semibold text-gray-600">Estado</label><select value={estado} onChange={e => setEstado(e.target.value as EstadoSeguimientoDece)} className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm">{ESTADOS.filter(e => e !== "ARCHIVADO").map(e => <option key={e} value={e}>{ESTADO[e].label}</option>)}</select></div><div><label className="mb-1 block text-xs font-semibold text-gray-600">Observación inicial</label><textarea rows={4} maxLength={2000} value={observacion} onChange={e => setObservacion(e.target.value)} className="w-full resize-y rounded-lg border border-gray-300 px-3 py-2 text-sm" /></div><div className="flex justify-end gap-2"><Btn variant="secondary" onClick={onClose}>Cancelar</Btn><Btn onClick={() => void guardar()} disabled={guardando || !fechaInicio}>{guardando ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}Guardar</Btn></div></div></Modal>;
+  const form = useFormulario<SeguimientoData>(esquemaSeguimiento, { fechaInicio: hoy(), estado: "ACTIVO", observacion: "" });
+  const { isValid, isSubmitting } = form.formState;
+  const guardar = form.handleSubmit(async v => {
+    try {
+      await seguimientoApi.crear({ idEstudiante: estudiante.idEstudiante, fechaInicio: v.fechaInicio, estado: v.estado, observacion: v.observacion.trim() || undefined });
+      toast.success("Estudiante agregado al seguimiento"); onCreado();
+    } catch (e) { toast.error(aplicarErroresApi(form, e, {}, "No se pudo crear el seguimiento.")); }
+  });
+  return <Modal title="Nuevo seguimiento DECE" onClose={onClose}><form onSubmit={guardar} noValidate className="space-y-3"><div className="rounded-lg bg-[#F5F7FA] p-3"><p className="font-semibold">{estudiante.estudiante}</p><p className="text-xs text-gray-500">{estudiante.paralelo ?? "Sin paralelo"} · {estudiante.email ?? "Sin cuenta"}</p></div><CamposSeguimiento form={form} /><div className="flex justify-end gap-2"><Btn type="button" variant="secondary" onClick={onClose}>Cancelar</Btn><Btn type="submit" disabled={isSubmitting || !isValid}>{isSubmitting ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}Guardar</Btn></div></form></Modal>;
+}
+
+function EditarSeguimiento({ seguimiento, onCancel, onGuardado, toast }: { seguimiento: SeguimientoDeceResponse; onCancel: () => void; onGuardado: () => Promise<void>; toast: ReturnType<typeof useToast> }) {
+  const form = useFormulario<SeguimientoData>(esquemaSeguimiento, { fechaInicio: seguimiento.fechaInicio, estado: seguimiento.estado, observacion: seguimiento.observacion ?? "" });
+  const { isValid, isSubmitting } = form.formState;
+  const guardar = form.handleSubmit(async v => {
+    try {
+      await seguimientoApi.editar(seguimiento.idSeguimiento, { fechaInicio: v.fechaInicio, estado: v.estado, observacion: v.observacion.trim() || undefined });
+      await onGuardado(); toast.success("Seguimiento actualizado");
+    } catch (e) { toast.error(aplicarErroresApi(form, e, {}, "No se pudo actualizar.")); }
+  });
+  return <form onSubmit={guardar} noValidate className="space-y-3 rounded-lg border border-gray-200 p-4"><CamposSeguimiento form={form} /><div className="flex justify-end gap-2"><Btn type="button" variant="secondary" onClick={onCancel}>Cancelar</Btn><Btn type="submit" disabled={isSubmitting || !isValid}>Guardar cambios</Btn></div></form>;
+}
+
+function NuevoMensaje({ seguimiento, onEnviado, toast }: { seguimiento: SeguimientoDeceResponse; onEnviado: (m: MensajeSeguimientoDece) => void; toast: ReturnType<typeof useToast> }) {
+  const form = useFormulario<z.input<typeof esquemaMensaje>>(esquemaMensaje, { asunto: "", cuerpo: "" });
+  const { register, formState: { errors, isValid, isSubmitting } } = form;
+  const enviar = form.handleSubmit(async v => {
+    try {
+      onEnviado(await seguimientoApi.enviarMensaje(seguimiento.idSeguimiento, v.asunto.trim(), v.cuerpo.trim()));
+      form.reset(); toast.success("Mensaje enviado al estudiante");
+    } catch (e) { toast.error(aplicarErroresApi(form, e, {}, "No se pudo enviar el mensaje.")); }
+  });
+  return <form onSubmit={enviar} noValidate className="space-y-3 rounded-lg border border-gray-200 p-4"><h3 className="flex items-center gap-2 text-sm font-semibold"><Mail size={15} />Nuevo mensaje al estudiante</h3>{!seguimiento.email && <p className="rounded-lg bg-amber-50 p-2 text-xs text-amber-800">El estudiante no tiene una cuenta/correo activo; el servidor impedirá el envío.</p>}
+    <Campo label="Asunto" error={errors.asunto?.message}><input maxLength={150} className={CONTROL} {...register("asunto")} /></Campo>
+    <Campo label="Mensaje personalizado" error={errors.cuerpo?.message}><textarea rows={6} maxLength={10000} className={CONTROL} {...register("cuerpo")} /></Campo>
+    <Btn type="submit" disabled={isSubmitting || !isValid || !seguimiento.email}>{isSubmitting ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}Enviar</Btn></form>;
 }
 
 function ExpedienteModal({ seguimiento, historial, mensajes, onClose, onChanged, onDeleted, onMensajes, toast }: { seguimiento: SeguimientoDeceResponse; historial: HistorialSeguimientoDece[]; mensajes: MensajeSeguimientoDece[]; onClose: () => void; onChanged: () => Promise<void>; onDeleted: () => void; onMensajes: (m: MensajeSeguimientoDece[]) => void; toast: ReturnType<typeof useToast> }) {
   const [tab, setTab] = useState<"datos" | "historial" | "mensajes">("datos");
   const [editando, setEditando] = useState(false);
-  const [fechaInicio, setFechaInicio] = useState(seguimiento.fechaInicio);
-  const [estado, setEstado] = useState(seguimiento.estado);
-  const [observacion, setObservacion] = useState(seguimiento.observacion ?? "");
   const [procesando, setProcesando] = useState(false);
   const [confirmandoEliminar, setConfirmandoEliminar] = useState(false);
-  const [asunto, setAsunto] = useState(""); const [cuerpo, setCuerpo] = useState("");
 
-  useEffect(() => { setFechaInicio(seguimiento.fechaInicio); setEstado(seguimiento.estado); setObservacion(seguimiento.observacion ?? ""); }, [seguimiento]);
-  const guardar = async () => { setProcesando(true); try { await seguimientoApi.editar(seguimiento.idSeguimiento, { fechaInicio, estado, observacion: observacion.trim() || undefined }); await onChanged(); setEditando(false); toast.success("Seguimiento actualizado"); } catch (e) { toast.error(e instanceof ApiError ? e.message : "No se pudo actualizar."); } finally { setProcesando(false); } };
   const eliminar = async () => { if (!confirmandoEliminar) { setConfirmandoEliminar(true); return; } setProcesando(true); try { await seguimientoApi.eliminar(seguimiento.idSeguimiento); toast.success("Seguimiento archivado y retirado del listado"); onDeleted(); } catch (e) { toast.error(e instanceof ApiError ? e.message : "No se pudo eliminar."); } finally { setProcesando(false); } };
-  const enviar = async () => { if (!asunto.trim() || !cuerpo.trim()) return; setProcesando(true); try { const m = await seguimientoApi.enviarMensaje(seguimiento.idSeguimiento, asunto.trim(), cuerpo.trim()); onMensajes([m, ...mensajes]); setAsunto(""); setCuerpo(""); toast.success("Mensaje enviado al estudiante"); } catch (e) { toast.error(e instanceof ApiError ? e.message : "No se pudo enviar el mensaje."); } finally { setProcesando(false); } };
 
   return <Modal title={`Expediente · ${seguimiento.estudiante}`} onClose={onClose} size="xl"><div className="space-y-4"><div className="flex flex-wrap gap-1.5">{([['datos','Datos'],['historial','Historial'],['mensajes','Mensajes personalizados']] as const).map(([id,label]) => <button key={id} onClick={() => setTab(id)} className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${tab === id ? 'bg-[#1F4E79] text-white' : 'bg-[#F5F7FA] text-gray-600'}`}>{label}{id === 'mensajes' && mensajes.filter(m => !m.leido).length > 0 ? ` (${mensajes.filter(m => !m.leido).length} sin leer)` : ''}</button>)}</div>
-    {tab === "datos" && <div className="space-y-4"><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><Dato label="Código" valor={seguimiento.codigo} /><Dato label="Cédula" valor={seguimiento.cedula} /><Dato label="Correo" valor={seguimiento.email} /><Dato label="Nacimiento" valor={seguimiento.fechaNacimiento} /><Dato label="Curso / paralelo" valor={seguimiento.paralelo} /><Dato label="Teléfono" valor={seguimiento.telefono} /><Dato label="Tipo de sangre" valor={seguimiento.tipoSangre} /><Dato label="Contacto de emergencia" valor={seguimiento.contactoEmergencia} /></div>{seguimiento.condicionMedica && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm"><strong>Condición médica:</strong> {seguimiento.condicionMedica}</div>}<div className="grid gap-3 sm:grid-cols-3"><div className="rounded-lg bg-[#EAF2FB] p-3"><BookOpen size={16} className="text-[#2E75B6]" /><p className="mt-1 text-xs text-gray-500">Promedio general</p><p className="text-xl font-bold text-[#1F4E79]">{seguimiento.promedioGeneral ?? "—"}</p></div><div className="rounded-lg bg-[#F5F7FA] p-3"><History size={16} /><p className="mt-1 text-xs text-gray-500">Calificaciones</p><p className="text-xl font-bold">{seguimiento.totalCalificaciones}</p></div><div className="rounded-lg bg-red-50 p-3"><Clock3 size={16} className="text-[#C62828]" /><p className="mt-1 text-xs text-gray-500">Ausencias injustificadas</p><p className="text-xl font-bold text-[#C62828]">{seguimiento.ausenciasInjustificadas}</p></div></div>{editando ? <div className="space-y-3 rounded-lg border border-gray-200 p-4"><div className="grid gap-3 sm:grid-cols-2"><div><label className="text-xs font-semibold">Fecha de inicio</label><input type="date" max={hoy()} value={fechaInicio} onChange={e => setFechaInicio(e.target.value)} className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" /></div><div><label className="text-xs font-semibold">Estado</label><select value={estado} onChange={e => setEstado(e.target.value as EstadoSeguimientoDece)} className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm">{ESTADOS.filter(e => e !== 'ARCHIVADO').map(e => <option key={e} value={e}>{ESTADO[e].label}</option>)}</select></div></div><textarea rows={4} maxLength={2000} value={observacion} onChange={e => setObservacion(e.target.value)} className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" placeholder="Observaciones de seguimiento" /><div className="flex justify-end gap-2"><Btn variant="secondary" onClick={() => setEditando(false)}>Cancelar</Btn><Btn onClick={() => void guardar()} disabled={procesando}>Guardar cambios</Btn></div></div> : <div className="rounded-lg border border-gray-200 p-3"><div className="flex justify-between gap-3"><div><Badge v={ESTADO[seguimiento.estado].badge}>{ESTADO[seguimiento.estado].label}</Badge><p className="mt-2 whitespace-pre-wrap text-sm text-gray-700">{seguimiento.observacion ?? "Sin observaciones."}</p><p className="mt-2 text-xs text-gray-500">Registrado por {seguimiento.registradoPor} · actualizado {fechaHora(seguimiento.actualizadoEn)}</p></div><button onClick={() => setEditando(true)} className="text-[#2E75B6]"><Edit2 size={16} /></button></div></div>}<div className="flex justify-end"><Btn variant="danger" onClick={() => void eliminar()} disabled={procesando}>{procesando ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}{confirmandoEliminar ? "Confirmar eliminación" : "Eliminar seguimiento"}</Btn></div></div>}
+    {tab === "datos" && <div className="space-y-4"><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><Dato label="Código" valor={seguimiento.codigo} /><Dato label="Cédula" valor={seguimiento.cedula} /><Dato label="Correo" valor={seguimiento.email} /><Dato label="Nacimiento" valor={seguimiento.fechaNacimiento} /><Dato label="Curso / paralelo" valor={seguimiento.paralelo} /><Dato label="Teléfono" valor={seguimiento.telefono} /><Dato label="Tipo de sangre" valor={seguimiento.tipoSangre} /><Dato label="Contacto de emergencia" valor={seguimiento.contactoEmergencia} /></div>{seguimiento.condicionMedica && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm"><strong>Condición médica:</strong> {seguimiento.condicionMedica}</div>}<div className="grid gap-3 sm:grid-cols-3"><div className="rounded-lg bg-[#EAF2FB] p-3"><BookOpen size={16} className="text-[#2E75B6]" /><p className="mt-1 text-xs text-gray-500">Promedio general</p><p className="text-xl font-bold text-[#1F4E79]">{seguimiento.promedioGeneral ?? "—"}</p></div><div className="rounded-lg bg-[#F5F7FA] p-3"><History size={16} /><p className="mt-1 text-xs text-gray-500">Calificaciones</p><p className="text-xl font-bold">{seguimiento.totalCalificaciones}</p></div><div className="rounded-lg bg-red-50 p-3"><Clock3 size={16} className="text-[#C62828]" /><p className="mt-1 text-xs text-gray-500">Ausencias injustificadas</p><p className="text-xl font-bold text-[#C62828]">{seguimiento.ausenciasInjustificadas}</p></div></div>{editando ? <EditarSeguimiento seguimiento={seguimiento} toast={toast} onCancel={() => setEditando(false)} onGuardado={async () => { await onChanged(); setEditando(false); }} /> : <div className="rounded-lg border border-gray-200 p-3"><div className="flex justify-between gap-3"><div><Badge v={ESTADO[seguimiento.estado].badge}>{ESTADO[seguimiento.estado].label}</Badge><p className="mt-2 whitespace-pre-wrap text-sm text-gray-700">{seguimiento.observacion ?? "Sin observaciones."}</p><p className="mt-2 text-xs text-gray-500">Registrado por {seguimiento.registradoPor} · actualizado {fechaHora(seguimiento.actualizadoEn)}</p></div><button onClick={() => setEditando(true)} className="text-[#2E75B6]"><Edit2 size={16} /></button></div></div>}<div className="flex justify-end"><Btn variant="danger" onClick={() => void eliminar()} disabled={procesando}>{procesando ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}{confirmandoEliminar ? "Confirmar eliminación" : "Eliminar seguimiento"}</Btn></div></div>}
     {tab === "historial" && (historial.length === 0 ? <EmptyState icon={History} title="No hay cambios registrados." /> : <ul className="space-y-2">{historial.map(h => <li key={h.idHistorial} className="rounded-lg border border-gray-200 p-3"><div className="flex flex-wrap items-center gap-2 text-xs"><span>{h.estadoAnterior ? ESTADO[h.estadoAnterior].label : "Creación"}</span><span>→</span><Badge v={ESTADO[h.estadoNuevo].badge}>{ESTADO[h.estadoNuevo].label}</Badge><time className="ml-auto text-gray-500">{fechaHora(h.cambiadoEn)}</time></div>{h.observacion && <p className="mt-2 whitespace-pre-wrap text-sm text-gray-700">{h.observacion}</p>}<p className="mt-1 text-xs text-gray-500">{h.cambiadoPor}</p></li>)}</ul>)}
-    {tab === "mensajes" && <div className="grid gap-4 lg:grid-cols-[1fr_1.2fr]"><div className="space-y-3 rounded-lg border border-gray-200 p-4"><h3 className="flex items-center gap-2 text-sm font-semibold"><Mail size={15} />Nuevo mensaje al estudiante</h3>{!seguimiento.email && <p className="rounded-lg bg-amber-50 p-2 text-xs text-amber-800">El estudiante no tiene una cuenta/correo activo; el servidor impedirá el envío.</p>}<input maxLength={150} value={asunto} onChange={e => setAsunto(e.target.value)} placeholder="Asunto" className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" /><textarea rows={6} maxLength={10000} value={cuerpo} onChange={e => setCuerpo(e.target.value)} placeholder="Mensaje personalizado" className="w-full resize-y rounded-lg border border-gray-300 px-3 py-2 text-sm" /><Btn onClick={() => void enviar()} disabled={procesando || !asunto.trim() || !cuerpo.trim() || !seguimiento.email}>{procesando ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}Enviar</Btn></div><div><h3 className="mb-2 flex items-center gap-2 text-sm font-semibold"><MessageSquare size={15} />Historial por destinatario</h3>{mensajes.length === 0 ? <EmptyState icon={MessageSquare} title="Todavía no hay mensajes personalizados." /> : <ul className="max-h-[55vh] space-y-2 overflow-y-auto">{mensajes.map(m => <li key={m.idMensaje} className="rounded-lg border border-gray-200 p-3"><div className="flex justify-between gap-2"><p className="font-semibold text-[#1A1A1A]">{m.asunto}</p><Badge v={m.leido ? "success" : "warning"}>{m.leido ? "Leído" : "No leído"}</Badge></div><p className="mt-2 whitespace-pre-wrap text-sm text-gray-700">{m.cuerpo}</p><p className="mt-2 text-xs text-gray-500">Enviado {fechaHora(m.enviadoEn)} por {m.remitente}{m.leidoEn ? ` · leído ${fechaHora(m.leidoEn)}` : ""}</p></li>)}</ul>}</div></div>}
+    {tab === "mensajes" && <div className="grid gap-4 lg:grid-cols-[1fr_1.2fr]"><NuevoMensaje seguimiento={seguimiento} toast={toast} onEnviado={m => onMensajes([m, ...mensajes])} /><div><h3 className="mb-2 flex items-center gap-2 text-sm font-semibold"><MessageSquare size={15} />Historial por destinatario</h3>{mensajes.length === 0 ? <EmptyState icon={MessageSquare} title="Todavía no hay mensajes personalizados." /> : <ul className="max-h-[55vh] space-y-2 overflow-y-auto">{mensajes.map(m => <li key={m.idMensaje} className="rounded-lg border border-gray-200 p-3"><div className="flex justify-between gap-2"><p className="font-semibold text-[#1A1A1A]">{m.asunto}</p><Badge v={m.leido ? "success" : "warning"}>{m.leido ? "Leído" : "No leído"}</Badge></div><p className="mt-2 whitespace-pre-wrap text-sm text-gray-700">{m.cuerpo}</p><p className="mt-2 text-xs text-gray-500">Enviado {fechaHora(m.enviadoEn)} por {m.remitente}{m.leidoEn ? ` · leído ${fechaHora(m.leidoEn)}` : ""}</p></li>)}</ul>}</div></div>}
   </div></Modal>;
 }
 
