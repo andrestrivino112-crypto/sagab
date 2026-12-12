@@ -90,6 +90,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6.0.2
 
+      # El runner trae un cliente 16; pg_dump debe ser de la misma versión mayor que el servidor.
+      - name: Use the PostgreSQL 17 client tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-17
+          echo /usr/lib/postgresql/17/bin >> "$GITHUB_PATH"
+
       - name: Run isolated PostgreSQL 17 acceptance
         run: bash database/tests/acceptance-v37-v41.sh
 
