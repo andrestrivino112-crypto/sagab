@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="ec.edu.bellini.sagab.modules.students.repository.ConsultaMatriculaMapper">
+    <sql id="matriculasFiltradas">
+        FROM sagab.estudiante e
+        JOIN sagab.paralelo p ON p.id_paralelo = e.id_paralelo
+        LEFT JOIN sagab.representante r ON r.id_representante = e.id_representante
+        LEFT JOIN sagab.usuario ur ON ur.id_usuario = r.id_usuario
+        WHERE e.activo AND p.anio_lectivo =
+        <choose>
+            <when test="anioLectivo != null">#{anioLectivo}</when>
+            <otherwise>
+                (SELECT anio_lectivo FROM sagab.periodo_academico WHERE activo
+                 ORDER BY fecha_inicio DESC, id_periodo DESC LIMIT 1)
+            </otherwise>
+        </choose>
+        <if test="curso != null">AND p.nivel = #{curso}</if>
+        <if test="paralelo != null">AND p.seccion = #{paralelo}</if>
+        <if test="q != ''">
+            AND strpos(lower(concat_ws(' ', e.apellidos, e.nombres, e.codigo, e.cedula,
+                       p.nivel, p.seccion, p.anio_lectivo,
+                       coalesce(e.representante_nombres, ur.nombres),
+                       coalesce(e.representante_apellidos, ur.apellidos),
+                       coalesce(e.representante_cedula, ur.cedula))), lower(#{q})) > 0
+        </if>
+    </sql>
+
+    <select id="contar" resultType="long">
+        SELECT count(*) <include refid="matriculasFiltradas"/>
+    </select>
+
+    <select id="listar" resultType="ec.edu.bellini.sagab.modules.students.dto.response.MatriculaResumenResponse">
+        SELECT e.id_estudiante AS "idEstudiante", e.codigo, concat_ws(' ', e.apellidos, e.nombres) AS "nombreCompleto",
+               e.cedula, e.genero, p.nivel AS curso, p.seccion AS paralelo, p.anio_lectivo AS "anioLectivo",
+               coalesce(e.representante_nombres, ur.nombres) AS "representanteNombres",
+               coalesce(e.representante_apellidos, ur.apellidos) AS "representanteApellidos",
+               coalesce(e.representante_email, ur.email) AS "representanteEmail",
+               coalesce(e.representante_telefono, ur.telefono) AS "representanteTelefono",
+               e.creado_en AS "fechaMatricula"
+        <include refid="matriculasFiltradas"/>
+        ORDER BY
+        <choose>
+            <when test="orden.name() == 'RECIENTES'">e.creado_en DESC,</when>
+            <when test="orden.name() == 'NOMBRE'">e.apellidos, e.nombres,</when>
+            <otherwise>p.nivel, p.seccion, e.apellidos, e.nombres,</otherwise>
+        </choose>
+        e.id_estudiante
+        LIMIT #{tamano} OFFSET (CAST(#{pagina} AS bigint) * #{tamano})
+    </select>
+</mapper>

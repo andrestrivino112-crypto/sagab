@@ -24,6 +24,8 @@ spring:
     properties:
       mail.smtp.auth: true
       mail.smtp.starttls.enable: true
+  webservices:
+    path: /api/soap
   servlet:
     multipart:
       max-file-size: ${SAGAB_UPLOAD_MAX_MB:100}MB
@@ -58,6 +60,11 @@ sagab:
   cors:
     origenes: ${SAGAB_CORS:http://localhost:5173}
   public-url: ${SAGAB_PUBLIC_URL:http://localhost:8088}
+  soap:
+    carga-masiva:
+      # Solo pruebas de capacidad: crea fichas sin cuentas. Mantener en false fuera de la demo.
+      habilitada: ${SAGAB_SOAP_CARGA_MASIVA:false}
+      maximo: ${SAGAB_SOAP_CARGA_MAXIMO:100000}
   invitaciones:
     modo-envio: ${SAGAB_INVITATION_DELIVERY:EMAIL}
     activacion-horas: ${SAGAB_INVITATION_ACTIVATION_HOURS:24}

@@ -26,7 +26,10 @@ case "${1:-}" in
         read_required_secret /run/secrets/sagab_s3_access_key SAGAB_S3_ACCESS_KEY
         read_required_secret /run/secrets/sagab_s3_secret_key SAGAB_S3_SECRET_KEY
         read_required_secret /run/secrets/sagab_smtp_password SAGAB_SMTP_PASS
-        exec java -jar /app/app.jar
+        if [ "${SAGAB_OCR_ENABLED:-false}" = "true" ]; then
+            read_required_secret /run/secrets/sagab_ocr_api_token SAGAB_OCR_API_TOKEN
+        fi
+        exec java -jar /app/app.war
         ;;
     *)
         echo "ERROR: modo de entrypoint no reconocido" >&2

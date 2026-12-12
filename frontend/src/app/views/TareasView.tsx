@@ -101,7 +101,7 @@ export function TareasView({ soloLectura = false }: { soloLectura?: boolean }) {
     setLoading(true);
     setErrorApi(null);
     try {
-      const lista = await tareasApi.porAsignacion(idAsignacion);
+      const lista = (await tareasApi.porAsignacion(idAsignacion)).filter(tarea => !tarea.evaluacion);
       if (solicitud !== solicitudTareas.current) return;
       setTareas(lista);
       const seleccion = idPreferida != null && lista.some(t => t.idTarea === idPreferida)

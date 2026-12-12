@@ -81,7 +81,7 @@ export default defineConfig({
   assetsInclude: ['**/*.svg', '**/*.csv'],
 
   server: {
-    host: '0.0.0.0',
+    host: '127.0.0.1',
     // Mantiene todas las peticiones bajo un solo origen, tanto en localhost como al
     // compartir una demo mediante un subdominio temporal de Cloudflare.
     allowedHosts: ['.trycloudflare.com'],
@@ -97,7 +97,7 @@ export default defineConfig({
   // desarrollo. Conservamos el mismo proxy de API para que frontend y backend sigan bajo un
   // único origen tanto en la demo pública como al probar el build localmente.
   preview: {
-    host: '0.0.0.0',
+    host: '127.0.0.1',
     allowedHosts: ['.trycloudflare.com'],
     proxy: {
       '/api': {

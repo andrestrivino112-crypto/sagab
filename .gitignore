@@ -12,3 +12,12 @@ backend/data/
 # que a veces incluye credenciales pegadas al depurar (ej. cadenas de conexión). Nunca
 # debe subirse — es de la máquina/usuario, no del proyecto.
 .claude/settings.local.json
+
+# Cachés locales de herramientas de verificación
+__pycache__/
+*.pyc
+frontend/.wrangler/
+
+# Configuración de editores y asistentes: propia de cada máquina.
+.idea/
+.claude/

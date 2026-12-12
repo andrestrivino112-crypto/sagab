@@ -1,8 +1,11 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import {
   AlertCircle, AlertTriangle, BookOpen, CheckCircle2, Clock, DollarSign, FileUp as FileUpIcon,
-  CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Folder, GraduationCap, Home, Loader2, LogOut, Menu, Search, Send, Smartphone, Upload, Users, X,
+  CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Folder, GraduationCap, Home, Loader2, LogOut, Search, Send, Smartphone, Upload, Users, X, ClipboardCheck, Video,
 } from "lucide-react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { StudentBar, StudentDesktop } from "../components/StudentDesktop";
+import { portalTab, rutaPortal, type ParentTab } from "../portalRoutes";
 import { ApiError } from "../../api/client";
 import type { RolSistema } from "../../api/auth";
 import {
@@ -28,7 +31,9 @@ import { CalendarView } from "./CalendarView";
 // ".matricula-form" — mismo mecanismo que ya usa MatriculaView, ver scripts/scope-bootstrap.mjs.
 import "../../styles/forms-scoped.css";
 
-type ParentTab = "home" | "grades" | "attendance" | "tareas" | "materias" | "calendar" | "payments";
+const StudentEvaluations = lazy(() => import("../../features/evaluations/StudentEvaluations").then(m => ({ default: m.StudentEvaluations })));
+const VirtualClassroomsView = lazy(() => import("../../features/virtual-classrooms/VirtualClassroomsView").then(m => ({ default: m.VirtualClassroomsView })));
+
 type FiltroDeberes = "TODOS" | EntregaResponse["estado"];
 
 const ESTADO_ENTREGA_BADGE: Record<EntregaResponse["estado"], { v: "success" | "warning" | "error" | "info"; label: string }> = {
@@ -67,8 +72,12 @@ export function ParentPortal({ onLogout, embed = false, nombre = "", rol = "REPR
   const toast = useToast();
   const esRepresentante = rol === "REPRESENTANTE";
   const esEstudiante = rol === "ESTUDIANTE";
-  const [tab, setTab] = useState<ParentTab>("home");
-  const [menuEstudianteAbierto, setMenuEstudianteAbierto] = useState(false);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const tab = portalTab(location.pathname) ?? "home";
+  const seleccionarTab = (id: ParentTab) => navigate(rutaPortal(id));
+  const [animarAccesos, setAnimarAccesos] = useState(true);
+  const [estadoEntregas, setEstadoEntregas] = useState<"cargando" | "listo" | "error">("cargando");
   const [hijos, setHijos] = useState<EstudianteConParalelo[]>([]);
   const [idEstudiante, setIdEstudiante] = useState<number | null>(null);
   const [asistenciaHist, setAsistenciaHist] = useState<AsistenciaRegistro[]>([]);
@@ -92,31 +101,14 @@ export function ParentPortal({ onLogout, embed = false, nombre = "", rol = "REPR
   const tabs: { id: ParentTab; label: string; icon: React.ElementType }[] = [
     { id:"home",       label:"Inicio",     icon: Home },
     { id:"materias",   label:"Mis materias", icon: GraduationCap },
-    { id:"tareas",     label:"Deberes",    icon: FileUpIcon },
-    { id:"grades",     label:"Notas",      icon: BookOpen },
+    { id:"evaluaciones", label:"Evaluaciones", icon: ClipboardCheck },
+    { id:"aulas-virtuales", label:"Aulas virtuales", icon: Video },
+    { id:"tareas",     label:esEstudiante ? "Tareas" : "Deberes",    icon: FileUpIcon },
+    { id:"grades",     label:esEstudiante ? "Calificaciones" : "Notas",      icon: BookOpen },
     { id:"attendance", label:"Asistencia", icon: Users },
     { id:"calendar",   label:"Calendario",  icon: CalendarDays },
     { id:"payments",   label:"Pagos",      icon: DollarSign },
   ];
-
-  const seleccionarTab = (id: ParentTab) => {
-    setTab(id);
-    setMenuEstudianteAbierto(false);
-  };
-
-  useEffect(() => {
-    if (!menuEstudianteAbierto) return;
-    const cerrarConEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setMenuEstudianteAbierto(false);
-    };
-    document.addEventListener("keydown", cerrarConEscape);
-    const overflowAnterior = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.removeEventListener("keydown", cerrarConEscape);
-      document.body.style.overflow = overflowAnterior;
-    };
-  }, [menuEstudianteAbierto]);
 
   useEffect(() => {
     if (embed) { setLoading(false); return; }
@@ -161,7 +153,7 @@ export function ParentPortal({ onLogout, embed = false, nombre = "", rol = "REPR
 
   const abrirNotificacion = async (notificacion: NotificacionResponse) => {
     if (!notificacion.leida) await marcarNotificacionLeida(notificacion.idNotificacion);
-    if (notificacion.tipo === "CALENDARIO") setTab("calendar");
+    if (notificacion.tipo === "CALENDARIO") seleccionarTab("calendar");
   };
 
   const abrirMensaje = async (mensaje: MensajeResponse) => {
@@ -183,6 +175,7 @@ export function ParentPortal({ onLogout, embed = false, nombre = "", rol = "REPR
   useEffect(() => {
     if (embed || idEstudiante == null) return;
     let vigente = true;
+    setEstadoEntregas("cargando");
     setAsistenciaHist([]);
     setObligaciones([]);
     setEntregas([]);
@@ -193,6 +186,7 @@ export function ParentPortal({ onLogout, embed = false, nombre = "", rol = "REPR
       tareasApi.misEntregas(idEstudiante),
     ]).then(([asistenciaResult, obligacionesResult, entregasResult]) => {
       if (!vigente) return;
+      setEstadoEntregas(entregasResult.status === "fulfilled" ? "listo" : "error");
       if (asistenciaResult.status === "fulfilled") setAsistenciaHist(asistenciaResult.value);
       if (obligacionesResult.status === "fulfilled") setObligaciones(obligacionesResult.value);
       if (entregasResult.status === "fulfilled") setEntregas(entregasResult.value);
@@ -267,7 +261,7 @@ export function ParentPortal({ onLogout, embed = false, nombre = "", rol = "REPR
 
   const saldoPendiente = obligaciones
     .filter(o => o.estado === "PENDIENTE" || o.estado === "VENCIDO")
-    .reduce((s, o) => s + o.valor, 0);
+    .reduce((s, o) => s + o.saldoPendiente, 0);
   const vencidas = obligaciones.filter(o => o.estado === "VENCIDO");
 
   const hijoActivo = hijos.find(h => h.id === idEstudiante) ?? null;
@@ -282,7 +276,7 @@ export function ParentPortal({ onLogout, embed = false, nombre = "", rol = "REPR
     }, new Map<string, EntregaResponse[]>()),
   ).sort(([materiaA], [materiaB]) => materiaA.localeCompare(materiaB, "es"));
   const prioridadEstado: Record<EntregaResponse["estado"], number> = { PENDIENTE: 0, ENTREGADO: 1, REVISADO: 2 };
-  const deberesDelParcial = entregas.filter(e => e.parcial === parcialDeberes).sort((a, b) =>
+  const deberesDelParcial = entregas.filter(e => e.parcial === parcialDeberes && !e.evaluacion).sort((a, b) =>
     prioridadEstado[a.estado] - prioridadEstado[b.estado]
       || new Date(a.fechaLimite).getTime() - new Date(b.fechaLimite).getTime());
   const terminoDeberes = busquedaDeberes.trim().toLocaleLowerCase("es");
@@ -299,25 +293,20 @@ export function ParentPortal({ onLogout, embed = false, nombre = "", rol = "REPR
   ).sort(([materiaA], [materiaB]) => materiaA.localeCompare(materiaB, "es"));
 
   return (
-    <div className={embed ? "p-4 sm:p-6" : "min-h-screen bg-white/45 p-3 sm:p-6"} style={{ fontFamily:"'Inter', sans-serif" }}>
-      <div className="max-w-6xl mx-auto">
+    <div className={esEstudiante ? "student-shell" : embed ? "p-4 sm:p-6" : "min-h-screen bg-white/45 p-3 sm:p-6"} style={{ fontFamily:"'Inter', sans-serif" }}>
+      {esEstudiante && <StudentBar nombre={nombre} tabs={tabs} onLogout={onLogout} />}
+      <div className={esEstudiante ? "student-body" : "max-w-6xl mx-auto"}>
         {/* Header */}
-        <div className="rounded-2xl bg-[#1F4E79] px-4 pb-4 pt-4 shadow-lg shadow-blue-950/10 sm:px-7 sm:pb-6 sm:pt-6">
+        {!esEstudiante && <div className="aero-family-header rounded-2xl bg-[#1F4E79] px-4 pb-4 pt-4 shadow-lg shadow-blue-950/10 sm:px-7 sm:pb-6 sm:pt-6">
           <div className="flex items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">
-              {!embed && esEstudiante && hijoActivo && (
-                <button type="button" onClick={() => setMenuEstudianteAbierto(true)} aria-label="Abrir menú del estudiante" aria-expanded={menuEstudianteAbierto}
-                  className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl border border-white/20 bg-white/10 text-white transition hover:bg-white/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60 md:hidden">
-                  <Menu size={20} aria-hidden="true" />
-                </button>
-              )}
               <div className="min-w-0">
               <p className="text-white/60 text-xs">Buenos días,</p>
               <h1 className="mt-0.5 truncate text-lg font-bold text-white sm:text-2xl">{nombre || (esRepresentante ? "Representante" : "Estudiante")}</h1>
               </div>
             </div>
             <button type="button" onClick={onLogout} aria-label="Cerrar sesión"
-              className={`${esEstudiante ? "hidden md:flex" : "flex"} w-9 h-9 bg-white/10 rounded-full items-center justify-center hover:bg-white/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60 transition-colors flex-shrink-0`}>
+              className="flex w-9 h-9 bg-white/10 rounded-full items-center justify-center hover:bg-white/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60 transition-colors flex-shrink-0">
               <LogOut size={16} className="text-white" aria-hidden="true" />
             </button>
           </div>
@@ -333,7 +322,7 @@ export function ParentPortal({ onLogout, embed = false, nombre = "", rol = "REPR
 
           {/* Tabs */}
           {!embed && hijoActivo && (
-            <div className={`${esEstudiante ? "hidden md:flex" : "flex"} gap-2 mt-5 overflow-x-auto`} role="tablist" aria-label="Secciones del portal familiar">
+            <div className="flex gap-2 mt-5 overflow-x-auto" role="tablist" aria-label="Secciones del portal familiar">
               {tabs.map(({ id, label, icon: Icon }) => (
                 <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => seleccionarTab(id)}
                   className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors flex-shrink-0
@@ -344,52 +333,7 @@ export function ParentPortal({ onLogout, embed = false, nombre = "", rol = "REPR
               ))}
             </div>
           )}
-        </div>
-
-        {!embed && esEstudiante && hijoActivo && (
-          <div className={`fixed inset-0 z-[80] md:hidden ${menuEstudianteAbierto ? "pointer-events-auto" : "pointer-events-none"}`} aria-hidden={!menuEstudianteAbierto}>
-            <button type="button" aria-label="Cerrar menú" onClick={() => setMenuEstudianteAbierto(false)} tabIndex={menuEstudianteAbierto ? 0 : -1}
-              className={`absolute inset-0 bg-slate-950/45 backdrop-blur-[2px] transition-opacity duration-200 ${menuEstudianteAbierto ? "opacity-100" : "opacity-0"}`} />
-            <aside aria-label="Menú del estudiante"
-              className={`absolute inset-y-0 left-0 flex w-[82vw] max-w-[300px] flex-col overflow-hidden bg-white shadow-2xl transition-transform duration-300 ease-out ${menuEstudianteAbierto ? "translate-x-0" : "-translate-x-full"}`}>
-              <div className="bg-gradient-to-br from-[#1F4E79] to-[#2E75B6] px-4 pb-5 pt-4 text-white">
-                <div className="flex items-center justify-between gap-3">
-                  <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/15"><GraduationCap size={21} aria-hidden="true" /></span>
-                  <button type="button" onClick={() => setMenuEstudianteAbierto(false)} aria-label="Cerrar menú"
-                    className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/10 transition hover:bg-white/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60">
-                    <X size={19} aria-hidden="true" />
-                  </button>
-                </div>
-                <p className="mt-4 text-[10px] font-semibold uppercase tracking-[0.18em] text-white/60">Portal estudiantil</p>
-                <p className="mt-1 truncate text-base font-bold">{nombre || hijoActivo.nombreCompleto}</p>
-                {hijoActivo.paralelo && <p className="mt-0.5 text-xs text-white/70">{hijoActivo.paralelo}</p>}
-              </div>
-
-              <nav className="min-h-0 flex-1 overflow-y-auto px-3 py-4" aria-label="Opciones del estudiante">
-                <p className="mb-2 px-2 text-[10px] font-bold uppercase tracking-[0.16em] text-gray-400">Secciones</p>
-                <div className="space-y-1">
-                  {tabs.map(({ id, label, icon: Icon }) => (
-                    <button key={id} type="button" onClick={() => seleccionarTab(id)} aria-current={tab === id ? "page" : undefined}
-                      className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2E75B6]/40 ${tab === id ? "bg-[#EAF2FB] text-[#1F4E79] shadow-sm" : "text-gray-600 hover:bg-gray-100 hover:text-gray-900"}`}>
-                      <span className={`flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg ${tab === id ? "bg-white text-[#2E75B6]" : "bg-gray-100 text-gray-500"}`}>
-                        <Icon size={18} aria-hidden="true" />
-                      </span>
-                      <span className="flex-1">{label}</span>
-                      {tab === id && <span className="h-2 w-2 rounded-full bg-[#2E75B6]" aria-hidden="true" />}
-                    </button>
-                  ))}
-                </div>
-              </nav>
-
-              <div className="border-t border-gray-200 p-3">
-                <button type="button" onClick={onLogout} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-semibold text-red-700 transition hover:bg-red-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-300">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-red-50"><LogOut size={18} aria-hidden="true" /></span>
-                  Cerrar sesión
-                </button>
-              </div>
-            </aside>
-          </div>
-        )}
+        </div>}
 
         {/* Content */}
         <div className="mt-5 space-y-5">
@@ -414,6 +358,10 @@ export function ParentPortal({ onLogout, embed = false, nombre = "", rol = "REPR
               title={esRepresentante ? "Aún no tiene estudiantes registrados a su cargo." : "No se encontró su información de estudiante. Contacte a la administración."} />
           )}
 
+          {esEstudiante && !loading && hijoActivo && tab === "home" && (
+            <StudentDesktop nombre={nombre || hijoActivo.nombreCompleto} curso={hijoActivo.paralelo} entregas={entregas}
+              cargando={estadoEntregas === "cargando"} fallo={estadoEntregas === "error"} animar={animarAccesos} alAnimar={() => setAnimarAccesos(false)} />
+          )}
           {!embed && !loading && hijoActivo && tab === "home" && (
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
               {/* Columna principal */}
@@ -771,8 +719,20 @@ export function ParentPortal({ onLogout, embed = false, nombre = "", rol = "REPR
             <MisMateriasView idEstudiante={idEstudiante!} />
           )}
 
+          {!embed && !loading && hijoActivo && tab === "evaluaciones" && (
+            <Suspense fallback={<p role="status" className="p-6 text-sm">Cargando evaluaciones…</p>}>
+              <StudentEvaluations key={idEstudiante} idEstudiante={idEstudiante!} puedeResponder={esEstudiante} />
+            </Suspense>
+          )}
+
+          {!embed && !loading && hijoActivo && tab === "aulas-virtuales" && (
+            <Suspense fallback={<p role="status" className="p-6 text-sm">Cargando aulas virtuales…</p>}>
+              <VirtualClassroomsView key={idEstudiante} rol={rol} idEstudiante={idEstudiante!} embed />
+            </Suspense>
+          )}
+
           {!embed && !loading && hijoActivo && tab === "calendar" && (
-            <CalendarView rol={rol} embed onOpenRelated={item => setTab(item.tipo === "RECURSO" ? "materias" : "tareas")} />
+            <CalendarView rol={rol} embed onOpenRelated={item => seleccionarTab(item.tipo === "CLASE_VIRTUAL" ? "aulas-virtuales" : item.tipo === "EVALUACION" ? "evaluaciones" : item.tipo === "RECURSO" ? "materias" : "tareas")} />
           )}
 
           {!embed && !loading && hijoActivo && tab === "payments" && <>
@@ -781,7 +741,7 @@ export function ParentPortal({ onLogout, embed = false, nombre = "", rol = "REPR
                 <div className="bg-red-50 rounded-2xl border border-red-200 p-3.5 flex gap-2.5">
                   <AlertTriangle size={15} className="text-[#C62828] flex-shrink-0 mt-0.5" aria-hidden="true" />
                   <p className="text-xs text-red-700 leading-relaxed">
-                    Tiene <strong>{vencidas.length} {vencidas.length === 1 ? "obligación vencida" : "obligaciones vencidas"} (${vencidas.reduce((s, o) => s + o.valor, 0).toFixed(2)})</strong>. Por favor regularice su pago.
+                    Tiene <strong>{vencidas.length} {vencidas.length === 1 ? "obligación vencida" : "obligaciones vencidas"} (${vencidas.reduce((s, o) => s + o.saldoPendiente, 0).toFixed(2)})</strong>. Por favor regularice su pago.
                   </p>
                 </div>
               )}
@@ -1149,16 +1109,22 @@ function ObligacionCard({ obligacion: o, onPagado, toast }: {
   const cfg = PAYMENT_CFG[ESTADO_TO_STATUS[o.estado]];
   const Icon = cfg.icon;
   const obligacionPendiente = o.estado === "PENDIENTE" || o.estado === "VENCIDO";
-  const yaEnRevision = o.pago?.estadoRevision === "EN_REVISION";
+  const yaEnRevision = o.totalEnRevision > 0;
+  const [monto, setMonto] = useState(String(o.saldoPendiente));
   const idBase = `pago-${o.idObligacion}`;
 
   const enviar = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!comprobante || !nombreCuenta.trim() || !asunto.trim() || !numeroTransaccion.trim() || !fechaTransferencia) return;
+    const valorAbono = Number(monto);
+    if (!Number.isFinite(valorAbono) || valorAbono <= 0 || valorAbono > o.saldoPendiente || !/^\d+(\.\d{1,2})?$/.test(monto)) {
+      toast.error("Ingrese un abono positivo con hasta dos decimales, dentro del saldo pendiente.");
+      return;
+    }
     setEnviando(true);
     try {
       await finanzasApi.subirComprobante({
-        idObligacion: o.idObligacion, valorPagado: o.valor, banco: nombreCuenta.trim(),
+        idObligacion: o.idObligacion, valorPagado: valorAbono, banco: nombreCuenta.trim(),
         asunto: asunto.trim(), numeroReferencia: numeroTransaccion.trim(),
         fechaPago: fechaTransferencia, comprobante,
       });
@@ -1181,7 +1147,9 @@ function ObligacionCard({ obligacion: o, onPagado, toast }: {
           <p className="text-xs text-gray-600">Vence: {o.fechaVencimiento}</p>
         </div>
         <div className="text-right">
-          <p className="text-sm font-bold font-mono text-[#1A1A1A]">${o.valor.toFixed(2)}</p>
+          <p className="text-xs text-gray-500">Valor original: ${o.valor.toFixed(2)}</p>
+          <p className="text-sm font-bold font-mono text-[#1A1A1A]">Saldo: ${o.saldoPendiente.toFixed(2)}</p>
+          <p className="text-xs text-green-700">Abonos confirmados: ${o.totalAprobado.toFixed(2)}</p>
           <Badge v={cfg.badge}><Icon size={10} aria-hidden="true" />{cfg.label}</Badge>
         </div>
       </div>
@@ -1202,6 +1170,11 @@ function ObligacionCard({ obligacion: o, onPagado, toast }: {
             <div className="matricula-form">
               <form onSubmit={enviar} className="card border-0">
                 <div className="card-body p-0 pt-2">
+                  <div className="mb-3">
+                    <label htmlFor={`${idBase}-monto`} className="form-label">Valor del abono</label>
+                    <input id={`${idBase}-monto`} type="number" className="form-control" required min="0.01" max={o.saldoPendiente} step="0.01" value={monto} onChange={e => setMonto(e.target.value)} disabled={enviando} />
+                    <p className="form-text">Puede realizar abonos parciales. El saldo se actualiza al confirmar el pago.</p>
+                  </div>
                   <div className="mb-3">
                     <label htmlFor={`${idBase}-cuenta`} className="form-label">Nombre de la cuenta</label>
                     <input id={`${idBase}-cuenta`} type="text" className="form-control" required maxLength={60}

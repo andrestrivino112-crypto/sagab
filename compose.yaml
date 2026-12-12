@@ -75,6 +75,7 @@ services:
     build:
       context: ./backend
     environment:
+      JAVA_TOOL_OPTIONS: -Duser.timezone=America/Guayaquil
       SAGAB_DB_HOST: database
       SAGAB_DB_PORT: 5432
       SAGAB_DB_NAME: sagab
@@ -91,11 +92,19 @@ services:
       SAGAB_SMTP_USER: ${SAGAB_SMTP_USER:-}
       SAGAB_SMTP_PASS: ${SAGAB_SMTP_PASS:-}
       SPRING_MAIL_PORT: ${SAGAB_SMTP_PORT:-587}
+      SAGAB_VIDEO_PROVIDER: ${SAGAB_VIDEO_PROVIDER:-DESHABILITADO}
+      SAGAB_JAAS_APP_ID: ${SAGAB_JAAS_APP_ID:-}
+      SAGAB_JAAS_KEY_ID: ${SAGAB_JAAS_KEY_ID:-}
+      SAGAB_JAAS_PRIVATE_KEY_FILE: /run/secrets/sagab_jaas_private_key
+      SAGAB_OCR_ENABLED: ${SAGAB_OCR_ENABLED:-false}
+      SAGAB_OCR_ENDPOINT: ${SAGAB_OCR_ENDPOINT:-}
+      SAGAB_OCR_API_TOKEN: ${SAGAB_OCR_API_TOKEN:-}
     depends_on:
       migration:
         condition: service_completed_successfully
     volumes:
       - sagab_uploads:/app/data/uploads
+      - ${SAGAB_JAAS_PRIVATE_KEY_FILE:-/dev/null}:/run/secrets/sagab_jaas_private_key:ro
     ports:
       - "127.0.0.1:8080:8080"
 

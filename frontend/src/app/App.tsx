@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { haySesionGuardada, logout as apiLogout, recuperarSesion, type Sesion } from "../api/auth";
+import { expirarSesion, tokenStore } from "../api/client";
 import { LoginScreen } from "./views/LoginScreen";
 import { CambiarClaveScreen } from "./views/CambiarClaveScreen";
 import { SolicitarRecuperacionScreen } from "./views/SolicitarRecuperacionScreen";
@@ -26,17 +27,18 @@ export default function App() {
     void apiLogout();
     guardarClaseActiva(null);
     setSesion(null);
-    navigate("/", { replace: true });
+    navigate("/login", { replace: true });
   };
 
   useEffect(() => {
-    recuperarSesion().then(sesionRecuperada => {
-      setSesion(sesionRecuperada);
-      if (sesionRecuperada && (location.pathname === "/" || location.pathname === "")) {
-        navigate(pantallaInicial(sesionRecuperada.roles[0]), { replace: true });
+    let vigente = true;
+    void recuperarSesion().then(recuperada => {
+      if (vigente) {
+        setSesion(recuperada);
+        setBootstrapping(false);
       }
-    }).finally(() => setBootstrapping(false));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    });
+    return () => { vigente = false; };
   }, []);
 
   useEffect(() => {
@@ -45,10 +47,23 @@ export default function App() {
     return () => window.removeEventListener("sagab:sesion-expirada", onExpirada);
   }, []);
 
+  useEffect(() => {
+    if (!sesion) return;
+    const token = sesion.accessToken;
+    const payload = token.split(".")[1];
+    if (!payload) return;
+    try {
+      const { exp } = JSON.parse(atob(payload.replace(/-/g, "+").replace(/_/g, "/")));
+      if (!Number.isFinite(exp)) return;
+      const timer = window.setTimeout(() => expirarSesion(token), Math.max(0, exp * 1000 - Date.now()));
+      return () => window.clearTimeout(timer);
+    } catch { /* El servidor valida el token en cada consulta. */ }
+  }, [sesion]);
+
   // Estas pantallas se resuelven antes del bootstrap de sesión para retirar el token de la URL
   // de inmediato, incluso si el navegador todavía conserva una sesión anterior.
   if (location.pathname === "/recuperar-acceso") {
-    return <SolicitarRecuperacionScreen onVolver={() => navigate("/", { replace: true })} />;
+    return <SolicitarRecuperacionScreen onVolver={() => navigate("/login", { replace: true })} />;
   }
   if (location.pathname === "/activar-cuenta" || location.pathname === "/restablecer-clave") {
     const tipo = location.pathname === "/activar-cuenta" ? "activacion" : "recuperacion";
@@ -59,22 +74,25 @@ export default function App() {
       onOcultarToken={() => {
         if (location.search) navigate(location.pathname, { replace: true });
       }}
-      onVolver={() => navigate("/", { replace: true })}
+      onVolver={() => navigate("/login", { replace: true })}
     />;
   }
 
   if (bootstrapping) return <ViewFallback />;
 
   if (!sesion) {
+    if (location.pathname !== "/login") return <Navigate to="/login" replace />;
     return <LoginScreen onLogin={nuevaSesion => {
       setSesion(nuevaSesion);
-      navigate(pantallaInicial(nuevaSesion.roles[0]));
+      navigate(pantallaInicial(nuevaSesion.roles[0]), { replace: true });
     }} onRecuperar={() => navigate("/recuperar-acceso")} />;
   }
 
+  if (location.pathname === "/login" || location.pathname === "/") return <Navigate to={pantallaInicial(sesion.roles[0])} replace />;
+
   if (sesion.debeCambiarClave) {
     return <CambiarClaveScreen nombre={sesion.nombre} onLogout={logout}
-      onCompletado={() => setSesion({ ...sesion, debeCambiarClave: false })} />;
+      onCompletado={() => setSesion({ ...sesion, accessToken: tokenStore.get() ?? sesion.accessToken, debeCambiarClave: false })} />;
   }
 
   return (

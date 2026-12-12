@@ -1,0 +1,6 @@
+# SOLO DEMOSTRACIÓN LOCAL: publica PostgreSQL en 127.0.0.1:5440 para DBeaver.
+# No lo use en producción ni junto con un túnel hacia este puerto.
+services:
+  database:
+    ports:
+      - "127.0.0.1:5440:5432"

@@ -1,6 +1,6 @@
 import {
   BookOpen, Users, DollarSign, Home, LogOut,
-  GraduationCap, ChevronLeft, ChevronRight, Smartphone, UserPlus, FileUp, FolderOpen, AlertTriangle, History, IdCard, CalendarDays, MessagesSquare, ShieldCheck, UserRoundSearch,
+  ChevronLeft, ChevronRight, Smartphone, UserPlus, FileUp, FolderOpen, AlertTriangle, History, IdCard, CalendarDays, MessagesSquare, ShieldCheck, UserRoundSearch, ClipboardCheck, Video,
 } from "lucide-react";
 import type { RolSistema } from "../../api/auth";
 import type { Screen } from "../types";
@@ -12,6 +12,8 @@ export const NAV = [
   { id:"matricula"    as Screen, label:"Matrícula",          icon: UserPlus },
   { id:"matriculados" as Screen, label:"Estudiantes matriculados", icon: Users },
   { id:"grades"       as Screen, label:"Académico",           icon: BookOpen },
+  { id:"evaluaciones" as Screen, label:"Evaluaciones",        icon: ClipboardCheck },
+  { id:"aulas-virtuales" as Screen, label:"Aulas virtuales",   icon: Video },
   { id:"resources"    as Screen, label:"Recursos",            icon: FolderOpen },
   { id:"attendance"   as Screen, label:"Asistencia",          icon: Users },
   { id:"calendar"      as Screen, label:"Calendario",          icon: CalendarDays },
@@ -28,9 +30,9 @@ export const NAV = [
 
 /** Qué módulos ve cada rol — el docente no debe ver Matrícula ni Financiero. */
 export const NAV_POR_ROL: Record<RolSistema, Screen[]> = {
-  SUPER_ADMIN:   ["dashboard", "matriculados", "matricula", "grades", "attendance", "calendar", "messages", "financial", "personal", "gestion-cuentas"],
-  ADMIN:         ["dashboard", "personal", "matricula", "financial", "messages", "calendar", "matriculados"],
-  DOCENTE:       ["dashboard", "grades", "resources", "attendance", "calendar", "tareas"],
+  SUPER_ADMIN:   ["dashboard", "matriculados", "matricula", "grades", "evaluaciones", "aulas-virtuales", "attendance", "calendar", "messages", "financial", "personal", "gestion-cuentas"],
+  ADMIN:         ["dashboard", "personal", "matricula", "financial", "messages", "calendar", "matriculados", "aulas-virtuales"],
+  DOCENTE:       ["dashboard", "grades", "evaluaciones", "aulas-virtuales", "resources", "attendance", "calendar", "tareas"],
   DECE:          ["deceSeguimiento", "deceAlertas", "calendar"],
   AUDITOR:       ["dashboard", "auditoria"],
   REPRESENTANTE: [],
@@ -62,7 +64,7 @@ export function Sidebar({ active, onNav, onLogout, nav, nombre, rolLabel, mobile
       <div className="border-b border-white/10 bg-white/[0.035] px-4 py-4 md:py-5">
         <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-300/30 to-white/10 shadow-inner ring-1 ring-white/20">
-            <GraduationCap size={20} className="text-white" aria-hidden="true" />
+            <img src="/favicon.svg" width={34} height={34} className="rounded-lg" alt="" />
           </div>
           <div>
             <p className="text-sm font-extrabold leading-none tracking-wide text-white">SAGAB</p>

@@ -1,6 +1,6 @@
 package ec.edu.bellini.sagab.config;
 
-import ec.edu.bellini.sagab.service.StorageService;
+import ec.edu.bellini.sagab.modules.storage.service.StorageService;
 import org.springframework.boot.actuate.health.Health;
 import org.springframework.boot.actuate.health.HealthIndicator;
 import org.springframework.stereotype.Component;

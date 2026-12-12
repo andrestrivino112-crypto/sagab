@@ -1,0 +1,7 @@
+# Perfil activado por compose.production.yaml; mantiene mensajes sin cuerpos ni secretos.
+logging:
+  structured:
+    format:
+      console: ecs
+  level:
+    root: INFO

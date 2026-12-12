@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { AlertCircle, AlertTriangle, CheckCircle, Clock, Copy, Info, Loader2, Save } from "lucide-react";
 import { ApiError } from "../../api/client";
 import { paralelos as paralelosApi, matriculas as matriculasApi, type ParaleloOpcion, type MatriculaRequest } from "../../api/sagab";
+import { ImportarMatriculas } from "../../features/enrollments/ImportarMatriculas";
 import { DateField } from "../components/DateField";
 import { FormField } from "../components/FormField";
 import { TopBar } from "../components/TopBar";
@@ -312,6 +313,8 @@ export function MatriculaView() {
 
       <TopBar title="Matrícula de Estudiante" subtitle="Formulario de inscripción · registra al estudiante y los datos de contacto de su representante" />
       <div className="p-4" style={{ maxWidth: 560 }}>
+
+        <ImportarMatriculas />
 
         {/* Alertas de negocio (no dependen de un solo campo) */}
         {alerts.length > 0 && (

@@ -50,7 +50,7 @@ export async function recuperarSesion(): Promise<Sesion | null> {
   if (!token) return null;
   try {
     const info = await api<Omit<Sesion, "accessToken">>("/api/auth/me");
-    return { accessToken: token, ...info };
+    return tokenStore.get() === token ? { accessToken: token, ...info } : null;
   } catch {
     return null;
   }

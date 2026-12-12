@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Datos ficticios. -->
+<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/"
+                  xmlns:mat="http://bellini.edu.ec/sagab/matriculas">
+  <soapenv:Header/>
+  <soapenv:Body>
+    <mat:importarMatriculasRequest>
+      <mat:estudiante>
+        <mat:estudianteNombres>Estudiante Soap</mat:estudianteNombres>
+        <mat:estudianteApellidos>Ficticio Demo</mat:estudianteApellidos>
+        <mat:estudianteCedula>1700000415</mat:estudianteCedula>
+        <mat:fechaNacimiento>2011-01-20</mat:fechaNacimiento>
+        <mat:genero>M</mat:genero>
+        <mat:nivel>1° BGU</mat:nivel>
+        <mat:seccion>A</mat:seccion>
+        <mat:anioLectivo>2025-2026</mat:anioLectivo>
+        <mat:direccion>Calle Ficticia 1 y Ejemplo</mat:direccion>
+        <mat:tipoSangre>O+</mat:tipoSangre>
+        <mat:representanteNombres>Representante Demo</mat:representanteNombres>
+        <mat:representanteApellidos>Ficticio Demo</mat:representanteApellidos>
+        <mat:representanteCedula>1700001413</mat:representanteCedula>
+        <mat:parentesco>Padre</mat:parentesco>
+        <mat:representanteEmail>representante.soap1@example.com</mat:representanteEmail>
+        <mat:representanteTelefono>0990000041</mat:representanteTelefono>
+        <mat:contactoEmergencia>Contacto Demo 0990000041</mat:contactoEmergencia>
+        <mat:documento>cedula_est</mat:documento>
+        <mat:documento>partida</mat:documento>
+        <mat:documento>foto</mat:documento>
+        <mat:documento>conducta</mat:documento>
+      </mat:estudiante>
+      <mat:estudiante>
+        <mat:estudianteNombres>Alumna Soap</mat:estudianteNombres>
+        <mat:estudianteApellidos>Ficticia Demo</mat:estudianteApellidos>
+        <mat:estudianteCedula>1700000423</mat:estudianteCedula>
+        <mat:fechaNacimiento>2011-02-20</mat:fechaNacimiento>
+        <mat:genero>F</mat:genero>
+        <mat:nivel>1° BGU</mat:nivel>
+        <mat:seccion>A</mat:seccion>
+        <mat:anioLectivo>2025-2026</mat:anioLectivo>
+        <mat:direccion>Calle Ficticia 2 y Ejemplo</mat:direccion>
+        <mat:tipoSangre>O+</mat:tipoSangre>
+        <mat:representanteNombres>Representante Demo</mat:representanteNombres>
+        <mat:representanteApellidos>Ficticia Demo</mat:representanteApellidos>
+        <mat:representanteCedula>1700001421</mat:representanteCedula>
+        <mat:parentesco>Padre</mat:parentesco>
+        <mat:representanteEmail>representante.soap2@example.com</mat:representanteEmail>
+        <mat:representanteTelefono>0990000042</mat:representanteTelefono>
+        <mat:contactoEmergencia>Contacto Demo 0990000042</mat:contactoEmergencia>
+        <mat:documento>cedula_est</mat:documento>
+        <mat:documento>partida</mat:documento>
+        <mat:documento>foto</mat:documento>
+        <mat:documento>conducta</mat:documento>
+      </mat:estudiante>
+    </mat:importarMatriculasRequest>
+  </soapenv:Body>
+</soapenv:Envelope>

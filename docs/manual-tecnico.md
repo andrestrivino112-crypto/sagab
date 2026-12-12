@@ -2,7 +2,7 @@
 
 ## 1. Introducción
 
-SAGAB es una aplicación web académica monolítica modular: SPA, API REST y PostgreSQL. Este documento describe el estado verificado al 24-08-2026. Las decisiones esenciales son autorización doble (rol + propiedad), esquema gobernado por SQL, JWT revocable por versión y archivos privados mediante enlaces temporales.
+SAGAB es una aplicación web académica monolítica modular: SPA, API REST y PostgreSQL. Este documento describe el arquitectura vigente y ampliaciones al 05-11-2026. Las decisiones esenciales son autorización doble (rol + propiedad), esquema gobernado por SQL, JWT revocable por versión y archivos privados mediante enlaces temporales.
 
 ## 2. Arquitectura
 
@@ -27,18 +27,18 @@ Nginx sirve la SPA y proxifica `/api`. Esto mantiene un solo origen, simplifica 
 | --- | --- |
 | Runtime backend | Java 17; Spring Boot 3.5.16; Spring Security/JPA/Validation |
 | Persistencia | PostgreSQL 17; Hibernate 6; HikariCP |
-| Frontend | React 18, TypeScript, Vite 6.4.3, React Router DOM 7.18.2 |
+| Frontend | React 18, TypeScript, Vite 6.4.5, React Router DOM 7.18.2 |
 | UI | Tailwind utilitario, Lucide, Recharts, jsPDF/html2canvas |
-| Infra | Docker Compose, Nginx 1.27 Alpine |
+| Infra | Docker Compose, Nginx 1.30.4 Alpine |
 | Pruebas | JUnit 5, Mockito, MockMvc, Node test runner, TypeScript |
 
 ## 4. Estructura completa del proyecto
 
 ```text
-backend/   pom.xml, Dockerfile, src/main/java/.../{config,controller,dto,model,repository,service}
+backend/   pom.xml, Dockerfile, src/main/java/.../{config,security,shared,modules/<funcionalidad>/<capa>}
 database/  esquema, índices, auditoría, módulos, migraciones y semillas opcionales
 deploy/    inicializador PostgreSQL para Docker
-frontend/  package.json, Vite, Nginx, src/{api,app,styles}
+frontend/  package.json, Vite, Nginx, src/{api,app,features,styles}
 docs/      manuales, auditoría, referencia, guías y PDF
 compose.yaml  topología local integrada
 ```
@@ -163,6 +163,8 @@ docker compose --env-file .env build
 
 El Dockerfile backend compila con Maven/Java 17 y ejecuta JRE 17. El frontend compila con Node 22 y copia `dist` a Nginx.
 
+El backend genera `target/sagab-backend-1.0.0.war`, ejecutable con `java -jar`. El archivo incluye la plantilla JSP/JSTL de evaluación para imprimir. El frontend tiene su propio build Vite.
+
 ## 19. Desarrollo local
 
 Use PostgreSQL local o Docker solo para base; exporte DB/JWT; ejecute `mvn spring-boot:run`. En otra terminal: `cd frontend && npm ci && npm run dev`. Vite usa 5173 y API 8080. Consulte [como-ejecutar-sagab.md](como-ejecutar-sagab.md).
@@ -179,7 +181,7 @@ La aplicación se conecta como `sagab_app`, con CRUD de negocio y acceso acotado
 
 Los scripts legados 01–36 se ejecutan en el orden explícito de `init-db.sh` y quedan congelados por
 `database/legacy-manifest.sha256`. Una instalación verificada se baselina en 36; Flyway aplica las
-migraciones aditivas V37–V42 como `sagab_migrator`, mientras `sagab_owner` permanece NOLOGIN y la
+migraciones aditivas V37–V47 como `sagab_migrator`, mientras `sagab_owner` permanece NOLOGIN y la
 aplicación conserva `ddl-auto=validate`. Nunca modifique una migración aplicada, habilite
 `baselineOnMigrate` en producción ni use `flyway repair` sin investigar el checksum.
 
@@ -199,7 +201,7 @@ Las 28 entidades JPA reflejan tablas/vistas de uso. Relaciones lazy evitan carga
 
 ## 25. DTO
 
-Los 18 contenedores DTO usan records. Jakarta Validation limita null, longitud, rango, patrón, fecha y colección. Añadir un campo exige revisar: DTO request/response, controller, service, frontend type/API/form, columna/constraint y pruebas.
+Los módulos agrupan los records de entrada en `dto/request` y los de salida en `dto/response`. Jakarta Validation limita null, longitud, rango, patrón, fecha y colección. Añadir un campo exige revisar: DTO request/response, controller, service, frontend type/API/form, columna/constraint y pruebas.
 
 ## 26. Servicios
 
@@ -207,7 +209,7 @@ Hay 27 services. Centrales: `AuthService`, `EstudianteService`, `AsignacionDocen
 
 ## 27. Repositorios
 
-Los 28 repositorios extienden Spring Data. Use métodos derivados para filtros simples, JPQL con fetch para grafos y native query para agregados PostgreSQL justificados. Proyecciones reducen columnas de dashboards/reportes. Revise plan con `EXPLAIN (ANALYZE, BUFFERS)` sobre datos representativos antes de crear un índice.
+La persistencia combina repositorios Spring Data, el mapper MyBatis de matrículas y JDBC parametrizado para reportes. Use métodos derivados para filtros simples, JPQL con fetch para grafos y native query para agregados PostgreSQL justificados. Proyecciones reducen columnas de dashboards/reportes. Revise plan con `EXPLAIN (ANALYZE, BUFFERS)` sobre datos representativos antes de crear un índice.
 
 ## 28. Componentes frontend
 
@@ -260,7 +262,7 @@ La mayoría de vistas se carga de forma diferida. Se corrigieron consultas por a
 
 ## 36. Pruebas
 
-`mvn clean test` ejecuta 134 pruebas sin fallos (2 integraciones PostgreSQL omitidas sin el perfil correspondiente). `npm run type-check`, ESLint 10 con React Hooks y cero advertencias, los 16 contratos de `npm run test:super-admin` y `npm run build` pasan. La aceptación aislada V37-V42 incluye permanencia SUPER_ADMIN, permisos, concurrencia y restauración de base + storage. `npm audit` informa cero vulnerabilidades y Trivy no encuentra hallazgos corregibles HIGH/CRITICAL en las imágenes finales. Agregar pruebas E2E Playwright y una auditoría automatizada axe sigue siendo una recomendación.
+La suite del backend registra 180 pruebas correctas y 2 integraciones opcionales omitidas. La aceptación HTTP de matrículas y evaluaciones se ejecutó con datos sintéticos en PostgreSQL 17.10 y 18.6. Type-check, ESLint sin advertencias, 18 contratos de SUPER_ADMIN, 5 pruebas del Worker y build pasan. La aceptación SAGAB 3 usa PostgreSQL real, API y Chromium para evaluaciones, desconexión, permisos, pagos y aulas; se aplicaron V43–V47 y se ensayó restauración PostgreSQL sintética. `npm audit` reporta cero vulnerabilidades. El escaneo Trivy de las imágenes nuevas está **NO VERIFICADO**; no trasladar resultados de releases previos a estas imágenes. Los comandos, resultados y límites están en [PRUEBAS.md](PRUEBAS.md).
 
 ## 37. Despliegue
 
@@ -374,3 +376,12 @@ real del proveedor, el bucket y los RPO/RTO siguen pendientes hasta ejecutarse e
 | Escalabilidad | Parcial | API stateless y S3 opcional; DB/auditoría siguen siendo cuello central |
 | Privacidad | Parcial | ownership, minimización y legal hold técnico; falta política/DPIA/DPD institucional |
 | Despliegue | Candidato técnico | perfil endurecido y aceptación aislada; publicación condicionada a túnel, secretos, SMTP/S3/PITR, monitoreo y pruebas reales |
+
+
+## Ampliación SAGAB 3 — noviembre de 2026
+
+El backend se organiza por módulos funcionales; los nombres HTTP y el esquema heredado permanecen compatibles. Consulte [ARQUITECTURA.md](ARQUITECTURA.md) para el diagrama y la aplicación concreta y limitada de SOLID. Los módulos nuevos son evaluaciones interactivas, automatización de pensiones y aulas virtuales privadas; los servicios transversales de almacenamiento, auditoría y seguridad conservan sus controles.
+
+Flyway incorpora V43 (evaluaciones), V44 (pensiones/conciliación), V45 (aulas), V46 (colas y zona de particiones de auditoría) y V47 (trabajos financieros). La zona de presentación/reglas es America/Guayaquil; los instantes mantienen offset. V46 respeta los límites históricos UTC o Guayaquil de las particiones y fija esa zona en sus funciones para evitar solapamientos al ejecutarse desde JDBC. No mueve ni elimina registros.
+
+Los detalles y contratos están en [evaluaciones](MODULO_EVALUACIONES.md), [finanzas](AUTOMATIZACION_PENSIONES.md), [aulas](AULAS_VIRTUALES.md) y [despliegue Cloudflare](DESPLIEGUE_CLOUDFLARE.md). Se conserva HashRouter (`/#/evaluaciones`, `/#/aulas-virtuales`) y el cliente HTTP común. El perfil `production` activa logs JSON ECS. La imagen comprueba `/actuator/health/readiness` en el puerto interno 9090; DB y gestión no se publican. Las pruebas y limitaciones reales están en [PRUEBAS.md](PRUEBAS.md).

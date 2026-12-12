@@ -83,7 +83,7 @@ function requestFrom(draft: Draft): GuardarEventoCalendario {
   };
 }
 function labelTipo(item: CalendarioItemResponse) {
-  return ({ INSTITUCIONAL: item.categoria, FERIADO: "Feriado", FECHA_IMPORTANTE: "Fecha importante", TAREA: "Tarea", RECURSO: "Recurso" } as const)[item.tipo];
+  return ({ INSTITUCIONAL: item.categoria, FERIADO: "Feriado", FECHA_IMPORTANTE: "Fecha importante", TAREA: "Tarea", RECURSO: "Recurso", CLASE_VIRTUAL: "Clase virtual", EVALUACION: "Evaluación" } as const)[item.tipo];
 }
 function IconoTipo({ tipo, size = 15 }: { tipo: CalendarioItemResponse["tipo"]; size?: number }) {
   const Icon = tipo === "FERIADO" ? Flag : tipo === "FECHA_IMPORTANTE" ? GraduationCap
@@ -303,7 +303,7 @@ export function CalendarView({ rol, embed = false, onOpenRelated }: {
         </dl>
         {detail.adjuntos.length > 0 && <div><p className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">Archivos relacionados</p><div className="space-y-2">{detail.adjuntos.map(a => <div key={a.url} className="flex items-center gap-1"><button type="button" onClick={() => void openAttachment(a.url)} className="flex min-w-0 flex-1 items-center justify-between rounded-lg border border-gray-200 px-3 py-2 text-left text-sm text-[#1F4E79] hover:bg-[#EAF2FB]"><span className="flex min-w-0 items-center gap-2"><FileText size={15} className="flex-shrink-0" /><span className="truncate">{a.nombre}</span></span><ExternalLink size={14} className="flex-shrink-0" /></button>{canManage && a.idAdjunto != null && <button type="button" onClick={() => void removeAttachment(a.idAdjunto!)} aria-label={`Eliminar ${a.nombre}`} className="rounded-lg p-2 text-[#C62828] hover:bg-red-50"><Trash2 size={15} /></button>}</div>)}</div></div>}
         <div className="flex flex-wrap justify-end gap-2 border-t border-gray-100 pt-4">
-          {detail.rutaRelacionada && <Btn type="button" onClick={() => openRelated(detail)}><ExternalLink size={14} />Abrir {detail.tipo === "TAREA" ? "deber" : "recurso"}</Btn>}
+          {detail.rutaRelacionada && <Btn type="button" onClick={() => openRelated(detail)}><ExternalLink size={14} />Abrir {detail.tipo === "CLASE_VIRTUAL" ? "clase virtual" : detail.tipo === "EVALUACION" ? "evaluación" : detail.tipo === "TAREA" ? "deber" : "recurso"}</Btn>}
           {canManage && detail.idEvento != null && <>
             <Btn type="button" variant="secondary" onClick={() => openEdit(detail)}><Pencil size={14} />Editar</Btn>
             <Btn type="button" variant="secondary" onClick={() => void duplicate(detail)}><Copy size={14} />Duplicar</Btn>

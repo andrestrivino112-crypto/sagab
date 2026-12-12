@@ -13,8 +13,19 @@ const TOKEN_KEY = "sagab_token";
 export const tokenStore = {
   get: () => sessionStorage.getItem(TOKEN_KEY),
   set: (t: string) => sessionStorage.setItem(TOKEN_KEY, t),
-  clear: () => sessionStorage.removeItem(TOKEN_KEY),
+  clear: () => {
+    sessionStorage.removeItem(TOKEN_KEY);
+    for (const key of Object.keys(sessionStorage)) {
+      if (key.startsWith("sagab:attempt:") || key.startsWith("sagab:eval-start:")) sessionStorage.removeItem(key);
+    }
+  },
 };
+
+export function expirarSesion(token: string) {
+  if (token !== tokenStore.get()) return;
+  tokenStore.clear();
+  window.dispatchEvent(new Event("sagab:sesion-expirada"));
+}
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -63,8 +74,7 @@ export async function apiBlob(path: string): Promise<Blob> {
   const res = await fetch(`${BASE_URL}${path}`, { headers });
 
   if (res.status === 401 && token) {
-    tokenStore.clear();
-    window.dispatchEvent(new Event("sagab:sesion-expirada"));
+    expirarSesion(token);
     throw new ApiError(401, "Sesión expirada. Inicie sesión nuevamente.");
   }
   if (!res.ok) {
@@ -81,8 +91,7 @@ export async function apiBlob(path: string): Promise<Blob> {
 async function manejarRespuesta<T>(res: Response, token: string | null): Promise<T> {
   if (res.status === 401 && token) {
     // Había una sesión activa (se envió token) y el backend la rechazó: sí expiró/es inválida.
-    tokenStore.clear();
-    window.dispatchEvent(new Event("sagab:sesion-expirada"));
+    expirarSesion(token);
     throw new ApiError(401, "Sesión expirada. Inicie sesión nuevamente.");
   }
 

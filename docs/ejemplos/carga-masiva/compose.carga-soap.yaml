@@ -1,0 +1,8 @@
+# SOLO DEMOSTRACIÓN LOCAL: habilita la carga masiva SOAP y fija la memoria de Java.
+services:
+  backend:
+    environment:
+      SAGAB_SOAP_CARGA_MASIVA: "true"
+      SAGAB_SOAP_CARGA_MAXIMO: ${SAGAB_SOAP_CARGA_MAXIMO:-1000000}
+      JAVA_TOOL_OPTIONS: -Duser.timezone=America/Guayaquil -Xmx${SAGAB_CARGA_HEAP:-4g} -XX:+ExitOnOutOfMemoryError
+    restart: unless-stopped

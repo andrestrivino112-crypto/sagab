@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SAGAB · Conector externo de carga masiva</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <header class="barra">
+    <div class="marca">
+      <img src="/favicon.svg" alt="" width="42" height="42">
+      <div><strong>SAGAB</strong><small>Conector externo · Carga masiva SOAP</small></div>
+    </div>
+    <span id="salud" class="pildora pildora--espera" role="status">Comprobando SAGAB…</span>
+  </header>
+
+  <main>
+    <section class="tarjeta" aria-labelledby="t-conexion">
+      <h2 id="t-conexion">Conexión y parámetros</h2>
+      <form id="formulario" autocomplete="off" novalidate>
+        <div class="rejilla">
+          <label>Destino SAGAB<input id="url" type="text" readonly></label>
+          <label>Operación SOAP
+            <select id="operacion"></select>
+            <small id="ayuda-operacion"></small>
+          </label>
+          <label>Usuario administrador<input id="usuario" type="text" required autocomplete="off"></label>
+          <label>Clave<input id="clave" type="password" required autocomplete="new-password"></label>
+          <label>Total de estudiantes<input id="total" type="number" min="1" value="200000" required></label>
+          <label>Tamaño de lote<input id="tamanoLote" type="number" min="1" value="5000" required></label>
+          <label>Lotes en paralelo<input id="concurrencia" type="number" min="1" max="8" value="2" required></label>
+          <label>Cédula inicial (rango)<input id="inicio" type="number" min="0" required></label>
+        </div>
+        <p id="aviso" class="aviso" role="alert" hidden></p>
+        <div class="acciones">
+          <button id="iniciar" class="boton boton--primario" type="submit">Iniciar envío</button>
+          <button id="cancelar" class="boton boton--secundario" type="button" disabled>Cancelar</button>
+          <span class="nota">Datos 100 % ficticios. La clave solo vive en memoria durante el envío.</span>
+        </div>
+      </form>
+    </section>
+
+    <section class="tarjeta" aria-labelledby="t-progreso">
+      <div class="encabezado">
+        <h2 id="t-progreso">Progreso</h2>
+        <span id="estado" class="pildora pildora--espera">Inactivo</span>
+      </div>
+      <div class="progreso" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-labelledby="t-progreso" id="barra">
+        <div class="progreso__relleno" id="relleno"></div>
+        <span class="progreso__texto" id="porcentaje">0 %</span>
+      </div>
+      <p class="sr" id="anuncio" aria-live="polite"></p>
+
+      <dl class="metricas">
+        <div><dt>Enviados</dt><dd id="m-enviados">0</dd></div>
+        <div><dt>Aceptados por SAGAB</dt><dd id="m-aceptados">0</dd></div>
+        <div><dt>Velocidad</dt><dd id="m-velocidad">0 <small>est/s</small></dd></div>
+        <div><dt>Transcurrido</dt><dd id="m-tiempo">0:00</dd></div>
+        <div><dt>Tiempo restante</dt><dd id="m-eta">—</dd></div>
+        <div><dt>Lotes ok / fallidos</dt><dd id="m-lotes">0 / 0</dd></div>
+      </dl>
+
+      <figure class="grafico">
+        <figcaption>Velocidad acumulada (estudiantes por segundo)</figcaption>
+        <svg id="serie" viewBox="0 0 600 120" preserveAspectRatio="none" role="img" aria-label="Velocidad acumulada en el tiempo"></svg>
+      </figure>
+    </section>
+
+    <section class="tarjeta" aria-labelledby="t-lotes">
+      <h2 id="t-lotes">Últimos lotes</h2>
+      <div class="tabla-caja">
+        <table>
+          <thead><tr><th>Lote</th><th>Desde</th><th>Estudiantes</th><th>MB</th><th>Duración</th><th>Intentos</th><th>Resultado</th></tr></thead>
+          <tbody id="lotes"><tr><td colspan="7" class="vacio">Aún no se ha enviado ningún lote.</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+  <script src="/app.js" type="module"></script>
+</body>
+</html>

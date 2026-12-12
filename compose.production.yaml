@@ -248,6 +248,12 @@ services:
       SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: "true"
       SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: "true"
       SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_REQUIRED: "true"
+      SAGAB_VIDEO_PROVIDER: ${SAGAB_VIDEO_PROVIDER:-DESHABILITADO}
+      SAGAB_JAAS_APP_ID: ${SAGAB_JAAS_APP_ID:-}
+      SAGAB_JAAS_KEY_ID: ${SAGAB_JAAS_KEY_ID:-}
+      SAGAB_JAAS_PRIVATE_KEY_FILE: /run/secrets/sagab_jaas_private_key
+      SAGAB_OCR_ENABLED: ${SAGAB_OCR_ENABLED:-false}
+      SAGAB_OCR_ENDPOINT: ${SAGAB_OCR_ENDPOINT:-}
       JAVA_TOOL_OPTIONS: >-
         -XX:MaxRAMPercentage=75
         -XX:InitialRAMPercentage=25
@@ -260,9 +266,7 @@ services:
     healthcheck:
       test:
         - CMD-SHELL
-        - >-
-          test "$$(curl --silent --output /dev/null --write-out '%{http_code}'
-          --max-time 3 http://127.0.0.1:8080/api/auth/me)" = "401"
+        - curl --fail --silent --max-time 3 http://127.0.0.1:9090/actuator/health/readiness
       interval: 15s
       timeout: 5s
       retries: 8
@@ -274,6 +278,8 @@ services:
       - sagab_s3_access_key
       - sagab_s3_secret_key
       - sagab_smtp_password
+      - sagab_jaas_private_key
+      - sagab_ocr_api_token
     volumes:
       - ./deploy/production/container-entrypoint.sh:/opt/sagab/container-entrypoint.sh:ro
     tmpfs:
@@ -390,6 +396,10 @@ secrets:
     file: ${SAGAB_S3_SECRET_KEY_FILE:?Defina SAGAB_S3_SECRET_KEY_FILE}
   sagab_smtp_password:
     file: ${SAGAB_SMTP_PASSWORD_FILE:?Defina SAGAB_SMTP_PASSWORD_FILE no vacío}
+  sagab_jaas_private_key:
+    file: ${SAGAB_JAAS_PRIVATE_KEY_FILE:-/dev/null}
+  sagab_ocr_api_token:
+    file: ${SAGAB_OCR_API_TOKEN_FILE:-/dev/null}
   cloudflare_tunnel_token:
     file: ${SAGAB_CLOUDFLARE_TUNNEL_TOKEN_FILE:-/dev/null}
 

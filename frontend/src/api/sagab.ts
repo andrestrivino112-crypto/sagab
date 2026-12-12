@@ -288,7 +288,31 @@ export interface MatriculaResponse {
   enlaceActivacion: string | null;
 }
 
+export interface Pagina<T> {
+  contenido: T[]; pagina: number; tamano: number; totalElementos: number; totalPaginas: number;
+}
+
+export type MatriculaResumen = Pick<EstudianteMatriculado, "idEstudiante" | "codigo" | "nombreCompleto" |
+  "cedula" | "genero" | "curso" | "paralelo" | "anioLectivo" | "representanteNombres" |
+  "representanteApellidos" | "representanteEmail" | "representanteTelefono" | "fechaMatricula">;
+
+export interface ActualizarMatriculaRequest {
+  direccion: string; telefonoEstudiante: string; contactoEmergencia: string;
+  institucionProcedencia: string; tipoSangre: string; condicionMedica: string;
+}
+
 export const matriculas = {
+  importar: (archivo: File) => {
+    const form = new FormData();
+    form.set("archivo", archivo);
+    return apiForm<{ total: number; matriculas: MatriculaResponse[] }>("/api/matriculas/importaciones", form);
+  },
+  listar: (q: string, pagina: number) =>
+    api<Pagina<MatriculaResumen>>(`/api/matriculas?${new URLSearchParams({ q, pagina: String(pagina) })}`),
+  ficha: (id: number) => api<EstudianteMatriculado>(`/api/matriculas/${id}`),
+  actualizar: (id: number, body: ActualizarMatriculaRequest) =>
+    api<EstudianteMatriculado>(`/api/matriculas/${id}`, { method: "PUT", body }),
+  retirar: (id: number) => api<void>(`/api/matriculas/${id}`, { method: "DELETE" }),
   crear: (req: MatriculaRequest) =>
     api<MatriculaResponse>("/api/matriculas", { method: "POST", body: req }),
 };
@@ -392,6 +416,10 @@ export interface ObligacionResponse {
   fechaVencimiento: string;
   estado: "PENDIENTE" | "PAGADO" | "VENCIDO" | "ANULADO";
   pago: PagoResponse | null;
+  totalAprobado: number;
+  saldoPendiente: number;
+  totalEnRevision: number;
+  historialPagos: PagoResponse[];
 }
 
 export interface PagoRevisionResponse {
@@ -420,10 +448,10 @@ export interface RubroResponse {
 export const finanzas = {
   porEstudiante: (idEstudiante: number) =>
     api<ObligacionResponse[]>(`/api/finanzas/estudiante/${idEstudiante}`),
-  registrarPago: (idObligacion: number, valorPagado: number, metodo?: string) =>
+  registrarPago: (idObligacion: number, valorPagado: number, metodo?: string, claveIdempotencia?: string) =>
     api<ObligacionResponse>("/api/finanzas/pagos", {
       method: "POST",
-      body: { idObligacion, valorPagado, metodo },
+      body: { idObligacion, valorPagado, metodo, claveIdempotencia },
     }),
   crearObligacion: (idEstudiante: number, idRubro: number) =>
     api<ObligacionResponse>("/api/finanzas/obligaciones", {
@@ -585,7 +613,7 @@ export type CategoriaEventoCalendario = "INSTITUCIONAL" | "ACADEMICO" | "REUNION
 export interface CalendarioItemResponse {
   id: string;
   idEvento: number | null;
-  tipo: "INSTITUCIONAL" | "FERIADO" | "FECHA_IMPORTANTE" | "TAREA" | "RECURSO";
+  tipo: "INSTITUCIONAL" | "FERIADO" | "FECHA_IMPORTANTE" | "TAREA" | "RECURSO" | "CLASE_VIRTUAL" | "EVALUACION";
   titulo: string;
   descripcion: string | null;
   inicio: string;
@@ -642,6 +670,7 @@ export const calendario = {
 export type EstadoEntrega = "PENDIENTE" | "ENTREGADO" | "REVISADO";
 
 export interface TareaResponse {
+  evaluacion: boolean;
   idTarea: number;
   titulo: string;
   descripcion: string | null;
@@ -664,6 +693,7 @@ export interface AdjuntoTareaResponse {
 }
 
 export interface EntregaResponse {
+  evaluacion: boolean;
   idEntrega: number;
   idTarea: number;
   tituloTarea: string;

@@ -72,7 +72,7 @@ export function TopBar({ title, subtitle }: { title: string; subtitle?: string }
   const totalPendientes = noLeidos.length + avisos.length;
 
   return (
-    <div className="sticky top-0 z-10 flex min-w-0 items-center justify-between gap-3 border-b border-gray-200 bg-white px-4 py-3 shadow-[0_1px_0_rgba(31,78,121,0.03)] sm:px-6 sm:py-4">
+    <div className="aero-module-bar sticky top-0 z-10 flex min-w-0 items-center justify-between gap-3 border-b border-gray-200 bg-white px-4 py-3 shadow-[0_1px_0_rgba(31,78,121,0.03)] sm:px-6 sm:py-4">
       <div className="min-w-0">
         <h1 className="truncate text-lg font-semibold leading-tight text-[#1A1A1A] sm:text-xl">{title}</h1>
         {subtitle && <p className="mt-0.5 line-clamp-2 text-xs leading-snug text-gray-500 sm:text-sm">{subtitle}</p>}

@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Contrato SOAP de matrícula masiva. Las reglas de formato y negocio se validan en el servicio. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:tns="http://bellini.edu.ec/sagab/matriculas"
+           targetNamespace="http://bellini.edu.ec/sagab/matriculas"
+           elementFormDefault="qualified">
+
+  <xs:element name="importarMatriculasRequest">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="estudiante" type="tns:estudiante" maxOccurs="100"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="importarMatriculasResponse">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="total" type="xs:int"/>
+        <xs:element name="matricula" type="tns:matricula" minOccurs="0" maxOccurs="100"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <!-- Pruebas de capacidad; el máximo lo aplica el servicio. Deshabilitada por defecto. -->
+  <xs:element name="cargarMatriculasMasivasRequest">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="estudiante" type="tns:estudiante" maxOccurs="unbounded"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="cargarMatriculasMasivasResponse">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="total" type="xs:int"/>
+        <xs:element name="milisegundos" type="xs:long"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:complexType name="estudiante">
+    <xs:sequence>
+      <xs:element name="estudianteNombres" type="xs:string"/>
+      <xs:element name="estudianteApellidos" type="xs:string"/>
+      <xs:element name="estudianteCedula" type="xs:string"/>
+      <xs:element name="fechaNacimiento" type="xs:date"/>
+      <xs:element name="genero" type="xs:string"/>
+      <xs:element name="nivel" type="xs:string"/>
+      <xs:element name="seccion" type="xs:string"/>
+      <xs:element name="anioLectivo" type="xs:string"/>
+      <xs:element name="institucionProcedencia" type="xs:string" minOccurs="0"/>
+      <xs:element name="direccion" type="xs:string"/>
+      <xs:element name="telefonoEstudiante" type="xs:string" minOccurs="0"/>
+      <xs:element name="tipoSangre" type="xs:string" minOccurs="0"/>
+      <xs:element name="condicionMedica" type="xs:string" minOccurs="0"/>
+      <xs:element name="representanteNombres" type="xs:string"/>
+      <xs:element name="representanteApellidos" type="xs:string"/>
+      <xs:element name="representanteCedula" type="xs:string"/>
+      <xs:element name="parentesco" type="xs:string"/>
+      <xs:element name="representanteEmail" type="xs:string"/>
+      <xs:element name="representanteTelefono" type="xs:string"/>
+      <xs:element name="contactoEmergencia" type="xs:string"/>
+      <xs:element name="documento" type="xs:string" minOccurs="4" maxOccurs="4"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="matricula">
+    <xs:sequence>
+      <xs:element name="idEstudiante" type="xs:long"/>
+      <xs:element name="codigo" type="xs:string"/>
+      <xs:element name="usuarioEstudiante" type="xs:string"/>
+      <xs:element name="canalActivacion" type="xs:string"/>
+      <xs:element name="enlaceActivacion" type="xs:string" minOccurs="0"/>
+    </xs:sequence>
+  </xs:complexType>
+</xs:schema>

@@ -1,0 +1,12 @@
+{
+  "name": "sagab-conector-externo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Sistema externo que envía grandes volúmenes de matrículas a SAGAB por SOAP.",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node src/main.js",
+    "test": "node --test test/"
+  }
+}

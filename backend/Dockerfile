@@ -18,14 +18,14 @@ RUN apk add --no-cache curl \
     && chmod 0750 /app/data/uploads
 
 WORKDIR /app
-COPY --from=build --chown=10001:10001 /app/target/sagab-backend-*.jar app.jar
+COPY --from=build --chown=10001:10001 /app/target/sagab-backend-*.war app.war
 
 USER 10001:10001
 EXPOSE 8080
 
-# Un 401 en /api/auth/me confirma que Tomcat y la cadena de seguridad pública responden. Actuator
-# escucha en el puerto interno de gestión y no se publica desde esta imagen/Compose.
+# Readiness comprueba conexión DB y almacenamiento en el puerto interno de gestión.
+# Compose y Nginx no publican ese puerto.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=45s --retries=5 \
-  CMD sh -c '[ "$(curl --silent --output /dev/null --write-out "%{http_code}" --max-time 3 http://127.0.0.1:8080/api/auth/me)" = "401" ]'
+  CMD curl --fail --silent --max-time 3 http://127.0.0.1:${SAGAB_MANAGEMENT_PORT:-9090}/actuator/health/readiness || exit 1
 
-ENTRYPOINT ["java", "-jar", "app.jar"]
+ENTRYPOINT ["java", "-jar", "app.war"]

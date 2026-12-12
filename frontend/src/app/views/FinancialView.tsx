@@ -13,6 +13,8 @@ import { TopBar } from "../components/TopBar";
 import { useToast } from "../components/Toast";
 import { useDebouncedSearch } from "../hooks/useDebouncedSearch";
 import { PAYMENT_CFG, ESTADO_TO_STATUS } from "../paymentConfig";
+import { ReceiptAnalysisPanel } from "../../features/payments/ReceiptAnalysisPanel";
+import { PaymentAutomationPanel } from "../../features/payments/PaymentAutomationPanel";
 
 export function FinancialView() {
   const toast = useToast();
@@ -24,6 +26,7 @@ export function FinancialView() {
   const [pagando, setPagando] = useState<number | null>(null);
   const [errorApi, setErrorApi] = useState<string | null>(null);
 
+  const [analisisPago, setAnalisisPago] = useState<number | null>(null);
   const [cola, setCola] = useState<PagoRevisionResponse[]>([]);
   const [procesando, setProcesando] = useState<number | null>(null);
 
@@ -33,10 +36,12 @@ export function FinancialView() {
   const [creandoObligacion, setCreandoObligacion] = useState(false);
 
   const [confirmandoPago, setConfirmandoPago] = useState<ObligacionResponse | null>(null);
+  const [montoAbono, setMontoAbono] = useState("");
+  const [claveOperacion, setClaveOperacion] = useState("");
 
-  useEffect(() => { finanzasApi.rubros().then(setRubros).catch(() => {}); }, []);
+  useEffect(() => { finanzasApi.rubros().then(setRubros).catch(() => setErrorApi("No se pudieron cargar los rubros.")); }, []);
 
-  const cargarCola = () => { finanzasApi.colaRevision().then(setCola).catch(() => {}); };
+  const cargarCola = () => { finanzasApi.colaRevision().then(setCola).catch(() => setErrorApi("No se pudo cargar la cola de revisión de pagos.")); };
   useEffect(cargarCola, []);
 
   const verComprobante = async (idPago: number) => {
@@ -96,9 +101,13 @@ export function FinancialView() {
   const registrarPago = async () => {
     if (!confirmandoPago) return;
     const o = confirmandoPago;
+    const monto = Number(montoAbono);
+    if (!Number.isFinite(monto) || monto <= 0 || monto > o.saldoPendiente || !/^\d+(\.\d{1,2})?$/.test(montoAbono)) {
+      toast.error("Ingrese un abono válido dentro del saldo pendiente."); return;
+    }
     setPagando(o.idObligacion);
     try {
-      await finanzasApi.registrarPago(o.idObligacion, o.valor);
+      await finanzasApi.registrarPago(o.idObligacion, monto, "EFECTIVO", claveOperacion);
       toast.success("Pago registrado correctamente");
       setConfirmandoPago(null);
       if (estudiante) cargarObligaciones(estudiante.id);
@@ -110,13 +119,14 @@ export function FinancialView() {
   };
 
   const totals = {
-    paid:    obligaciones.filter(o => o.estado === "PAGADO").reduce((s, o) => s + o.valor, 0),
-    pending: obligaciones.filter(o => o.estado === "PENDIENTE").reduce((s, o) => s + o.valor, 0),
-    overdue: obligaciones.filter(o => o.estado === "VENCIDO").reduce((s, o) => s + o.valor, 0),
+    paid:    obligaciones.reduce((s, o) => s + o.totalAprobado, 0),
+    pending: obligaciones.filter(o => o.estado === "PENDIENTE").reduce((s, o) => s + o.saldoPendiente, 0),
+    overdue: obligaciones.filter(o => o.estado === "VENCIDO").reduce((s, o) => s + o.saldoPendiente, 0),
   };
 
   return (
     <div>
+      {analisisPago !== null && <Modal title="Análisis del comprobante" onClose={() => setAnalisisPago(null)}><ReceiptAnalysisPanel idPago={analisisPago} /></Modal>}
       <TopBar title="Estado de Cuenta"
         subtitle={estudiante ? `${estudiante.nombreCompleto}${estudiante.paralelo ? ` · ${estudiante.paralelo}` : ""}` : "Busque un estudiante"} />
       <div className="space-y-5 p-4 sm:p-6">
@@ -151,6 +161,7 @@ export function FinancialView() {
                           className="inline-flex items-center gap-1 text-xs font-medium text-[#2E75B6] hover:underline focus:outline-none">
                           <Eye size={12} aria-hidden="true" />Ver
                         </button>
+                        <button type="button" className="ml-3 text-xs font-medium text-sky-800 underline" onClick={() => setAnalisisPago(p.idPago)}>Análisis OCR</button>
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         <div className="flex items-center gap-2">
@@ -264,7 +275,7 @@ export function FinancialView() {
                   <tr key={o.idObligacion}
                     className={`border-t border-gray-100 transition-colors ${cfg.row || (idx % 2 === 0 ? "bg-white" : "bg-[#FAFBFC]")} hover:bg-[#EAF2FB]/20`}>
                     <td className="px-5 py-3.5 font-medium text-[#1A1A1A] whitespace-nowrap">{o.rubro}</td>
-                    <td className="px-5 py-3.5 text-right font-mono font-semibold text-[#1A1A1A]">${o.valor.toFixed(2)}</td>
+                    <td className="px-5 py-3.5 text-right font-mono font-semibold text-[#1A1A1A]"><span className="block">Saldo: ${o.saldoPendiente.toFixed(2)}</span><span className="block text-[10px] font-normal text-gray-500">Valor ${o.valor.toFixed(2)} · Abonos ${o.totalAprobado.toFixed(2)}</span><details className="mt-2 text-left text-xs font-normal"><summary className="cursor-pointer text-sky-800">Historial de pagos ({o.historialPagos.length})</summary>{o.historialPagos.map(p => <p key={p.idPago} className="mt-1">${p.valorPagado.toFixed(2)} · {p.estadoRevision} · {p.numeroRecibo}</p>)}</details></td>
                     <td className="px-5 py-3.5 text-center text-gray-500 text-xs whitespace-nowrap">{o.fechaVencimiento}</td>
                     <td className="px-5 py-3.5 text-center text-gray-500 text-xs whitespace-nowrap">
                       {o.pago ? new Date(o.pago.fechaPago).toLocaleDateString("es-EC") : "—"}
@@ -274,7 +285,7 @@ export function FinancialView() {
                     </td>
                     <td className="px-5 py-3.5 whitespace-nowrap">
                       {(o.estado === "PENDIENTE" || o.estado === "VENCIDO") && (
-                        <Btn variant="secondary" size="sm" disabled={pagando === o.idObligacion} onClick={() => setConfirmandoPago(o)}>
+                        <Btn variant="secondary" size="sm" disabled={pagando === o.idObligacion} onClick={() => { setConfirmandoPago(o); setMontoAbono(String(o.saldoPendiente)); setClaveOperacion(crypto.randomUUID()); }}>
                           {pagando === o.idObligacion ? <><Loader2 size={12} className="animate-spin" aria-hidden="true" />Registrando…</> : "Registrar pago"}
                         </Btn>
                       )}
@@ -289,6 +300,8 @@ export function FinancialView() {
         </>
         )}
       </div>
+
+      <div className="px-4 pb-6 sm:px-6"><PaymentAutomationPanel idEstudiante={estudiante?.id} /></div>
 
       {mostrarNuevaObligacion && estudiante && (
         <Modal title={`Nueva obligación — ${estudiante.nombreCompleto}`} onClose={() => setMostrarNuevaObligacion(false)} size="sm">
@@ -324,9 +337,10 @@ export function FinancialView() {
         <Modal title="Registrar pago" onClose={() => setConfirmandoPago(null)} size="sm">
           <div className="space-y-4">
             <p className="text-sm text-gray-700">
-              ¿Registrar el pago de <strong>{confirmandoPago.rubro}</strong> por <strong>${confirmandoPago.valor.toFixed(2)}</strong>
+              ¿Registrar un abono de <strong>{confirmandoPago.rubro}</strong>? Saldo: <strong>${confirmandoPago.saldoPendiente.toFixed(2)}</strong>
               {estudiante ? <> para <strong>{estudiante.nombreCompleto}</strong></> : null}?
             </p>
+            <label className="block text-sm font-medium">Importe recibido en efectivo<input type="number" min="0.01" max={confirmandoPago.saldoPendiente} step="0.01" value={montoAbono} onChange={e => setMontoAbono(e.target.value)} className="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2" /></label>
             <div className="flex items-center justify-end gap-2">
               <Btn type="button" variant="secondary" onClick={() => setConfirmandoPago(null)}>Cancelar</Btn>
               <Btn type="button" onClick={registrarPago} disabled={pagando === confirmandoPago.idObligacion}>

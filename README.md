@@ -4,6 +4,11 @@ Implementación de la propuesta profesional (Triviño & Cifuentes, 2025) para la
 
 **Stack:** Java 17 + Spring Boot 3.5.16 · React 18 + Vite + Tailwind (shadcn/ui) · PostgreSQL 17
 
+SAGAB 3 mantiene un **monolito modular en tres capas**: React → API Spring Boot → PostgreSQL. La organización Java es `modules/<funcionalidad>/<capa>` y las nuevas pantallas están en `frontend/src/features`. La explicación de arquitectura y SOLID está en [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md).
+
+Las ampliaciones implementadas incluyen [evaluaciones y libro automático](docs/MODULO_EVALUACIONES.md), [pensiones, abonos y conciliación CSV](docs/AUTOMATIZACION_PENSIONES.md), [aulas privadas configurables](docs/AULAS_VIRTUALES.md) y [Worker de Cloudflare con API Java externa](docs/DESPLIEGUE_CLOUDFLARE.md). Consulte la [auditoría](docs/AUDITORIA_SAGAB.md) y la [evidencia de pruebas y pendientes](docs/PRUEBAS.md). JaaS, OCR, SMTP, S3 y publicación Cloudflare requieren configuración externa y no se declaran verificados sin credenciales.
+
+
 La documentación auditada y consolidada está en [`docs/`](docs/): informe de seguridad,
 manual de usuario, manual técnico, guía de aprendizaje, referencia del código, instalación y
 checklist de desarrollo. Con Chromium instalado, `node docs/generar-documentacion.mjs` y
@@ -20,10 +25,12 @@ DECE) está documentada en [`docs/PARTE_2_IMPLEMENTACION.md`](docs/PARTE_2_IMPLE
 sagab/
 ├── database/    Scripts SQL (esquema, índices, auditoría, roles, datos de prueba)
 ├── backend/     API REST Spring Boot (JWT, RBAC, auditoría)
-└── frontend/    SPA React (prototipo Figma + capa src/api conectada al backend)
+└── frontend/    SPA React (módulos funcionales + cliente HTTP src/api)
 ```
 
 ---
+
+El acceso y el escritorio estudiantil cuentan con capturas de escritorio y móvil y pruebas de navegación por rol. [Ver el campus y sus pruebas](docs/PRUEBAS.md#campus-accesos-y-permisos)
 
 ## Arranque completo con Docker
 
@@ -37,7 +44,7 @@ docker compose --env-file .env up --build -d
 ```
 
 La aplicación queda disponible en <http://localhost:8088>. En el primer arranque se crea el
-legado verificado v36; una tarea separada aprovisiona roles mínimos y Flyway aplica V37–V42 antes
+legado verificado v36; una tarea separada aprovisiona roles mínimos y Flyway aplica V37–V47 antes
 de permitir que arranque la API. En volúmenes existentes, el preflight se niega a migrar una base
 parcial o desconocida. PostgreSQL no publica puerto y las superficies HTTP quedan solo en loopback
 (`8088` web y `8080` API). No publique datos o cuentas de demostración.
@@ -63,7 +70,7 @@ bash database/setup_db.sh
 
 `database/setup_db.sh` construye únicamente el legado v36 en una base vacía. No es una ruta de
 actualización ni deja por sí solo una instalación comercial utilizable: el backend no debe
-arrancar hasta provisionar roles, baselinar explícitamente y aplicar Flyway V37–V42. No vuelva a
+arrancar hasta provisionar roles, baselinar explícitamente y aplicar Flyway V37–V47. No vuelva a
 ejecutar el inicializador completo sobre una base existente ni aplique scripts sueltos por número.
 Para operación manual siga [el runbook de base de datos](docs/runbook-base-datos-produccion.md);
 para servidor use [el despliegue comercial](deploy/production/README.md).
@@ -188,3 +195,15 @@ un SaaS multitenant compartido.
 No publique la instalación hasta completar dominio/HTTPS, SMTP real, storage privado versionado,
 PITR, monitoreo, prueba de carga, política LOPDP/retención y canal privado de seguridad. Un Quick
 Tunnel es exclusivamente para demostración sin datos reales.
+
+
+## Aceptación SAGAB 3 con datos sintéticos
+
+```bash
+python3 scripts/start-sagab3-review.py
+python3 scripts/verify-sagab3.py
+cd frontend
+npm run test:sagab3-browser
+```
+
+Se usa exclusivamente el proyecto Docker `sagab3-review`, con secretos efímeros en `/tmp` y DB sin puerto publicado. La aceptación se niega a preparar fixtures si hay cuentas activas ajenas a los datos sintéticos. Si el host filtra su bridge Docker, el relay HTTP local y los comandos alternativos están documentados en [PRUEBAS.md](docs/PRUEBAS.md). No ejecutar fixtures contra una institución real.

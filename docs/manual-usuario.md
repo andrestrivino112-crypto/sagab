@@ -290,16 +290,32 @@ La cédula sirve para identificar a la persona, pero **no es una contraseña**. 
 
 **Errores frecuentes:** cédula inválida/duplicada, fecha de nacimiento futura, teléfono incompleto, correo inválido o paralelo inexistente.
 
+### Matricular varios estudiantes con un CSV
+
+1. Abra **Matrícula**; el panel **Matrícula masiva (CSV)** está al inicio.
+2. Descargue el CSV de ejemplo y reemplace sus filas, sin cambiar la cabecera. Use hasta 100 estudiantes.
+3. En una hoja de cálculo, trate las cédulas y teléfonos como **texto** para no perder el cero inicial, escriba las fechas como `AAAA-MM-DD` y guarde como **CSV UTF-8**.
+4. Confirme en la columna `documentos` que se entregaron los cuatro requisitos.
+5. Seleccione el archivo y pulse **Importar matrículas**.
+
+**Resultado esperado:** lista de códigos y usuarios creados. Si aparece un error, indica la fila; no se guardó ninguna matrícula, así que corrija el archivo y vuelva a subirlo.
+
 ### Consultar estudiantes matriculados
 
 1. Abra **Estudiantes matriculados**.
 2. Confirme el período/listado mostrado.
-3. Busque por nombre, código o criterio disponible.
-4. Abra el detalle del estudiante correcto.
+3. Busque por nombre, cédula, código, curso o representante. Use **Siguiente** y **Anterior** para recorrer las coincidencias.
+4. Pulse **Ver datos** en la fila del estudiante.
 5. Use la acción PDF para descargar la ficha de matrícula.
 6. Abra el PDF y compruebe identidad y período antes de enviarlo o imprimirlo.
 
 No distribuya fichas por chats personales ni las deje abiertas en equipos compartidos.
+
+### Editar una ficha o retirar una matrícula
+
+Desde **Ver datos**, pulse **Editar ficha** para corregir dirección, contacto de emergencia, teléfono del estudiante, institución de procedencia o información de salud. Pulse **Guardar cambios** y revise la ficha actualizada.
+
+Para dar de baja al estudiante, elija **Retirar matrícula**, compruebe el nombre y pulse **Confirmar retiro**. El estudiante sale de la nómina activa y se desactiva su acceso estudiantil. Secretaría conserva su historial académico y financiero.
 
 ## 10. Profesores
 
@@ -357,6 +373,12 @@ Un paralelo combina nivel, sección y año lectivo. Es la frontera principal par
 Un docente solo puede consultar estudiantes de paralelos donde tenga una asignación real.
 
 ## 13. Calificaciones
+
+### Preparar una prueba en papel
+
+1. Abra **Evaluaciones** con una cuenta docente y seleccione la materia y el curso.
+2. Para escribir las preguntas a mano, pulse **Plantilla en papel**. Para utilizar preguntas ya guardadas, localice la evaluación por título o estado y pulse **Hoja para imprimir**.
+3. Revise las instrucciones, los puntajes y los espacios de respuesta. Pulse **Imprimir** y elija una impresora o **Guardar como PDF** en el navegador.
 
 ### Docente — consultar el libro académico
 

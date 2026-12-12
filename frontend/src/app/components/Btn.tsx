@@ -14,7 +14,7 @@ export function Btn({ children, onClick, disabled = false, variant = "primary", 
     ghost:     "bg-transparent text-[#1F4E79] hover:bg-[#EAF2FB] focus:ring-[#2E75B6]",
   };
   return (
-    <button type={type} onClick={onClick} disabled={disabled} className={`${base} ${sizes[size]} ${variants[variant]} ${className}`}>
+    <button type={type} onClick={onClick} disabled={disabled} className={`aero-btn aero-btn--${variant} ${base} ${sizes[size]} ${variants[variant]} ${className}`}>
       {children}
     </button>
   );
